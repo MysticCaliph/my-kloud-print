@@ -23,6 +23,7 @@ import { formatBDT } from '@/lib/print'
 
 const NAV_LINKS = [
   { label: 'New Print Job', href: '/' },
+  { label: 'Topsheet', href: '/topsheet' },
   { label: 'My Account & Wallet', href: '/account' },
 ] as const
 

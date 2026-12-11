@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import {
   ArrowDownToLine,
   Check,
   CheckCircle2,
   Copy,
   ExternalLink,
+  FileSpreadsheet,
   FileUp,
   MapPin,
   MessageCircle,
@@ -26,6 +28,7 @@ import {
   type UploadMethod,
 } from '@/lib/print'
 import { Navbar } from '@/components/Navbar'
+import { consumePendingTopsheetPdf } from '@/lib/topsheet-handoff'
 import { useSupabaseAccount } from '@/lib/supabase/use-account'
 import { UploadZone, type UploadedPdf } from './upload-zone'
 import { PrintOptionsPanel } from './print-options-panel'
@@ -182,6 +185,17 @@ export function PrintDashboard() {
   const [isCheckoutPromptOpen, setIsCheckoutPromptOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
+  const [topsheetNotice, setTopsheetNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    const pending = consumePendingTopsheetPdf()
+    if (!pending) return
+    setUploadMethod('DIRECT')
+    setFile(pending)
+    setSelectedPages(Array.from({ length: pending.pageCount }, (_, i) => i + 1))
+    setOptions({ ...DEFAULT_OPTIONS, paperSize: 'A4', side: 'single' })
+    setTopsheetNotice(`Loaded generated KUET topsheet "${pending.name}" — ready to print!`)
+  }, [])
 
   const [lastJob, setLastJob] = useState<{
     name: string
@@ -393,14 +407,42 @@ export function PrintDashboard() {
       <Navbar />
 
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <div className="mb-8 flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl text-foreground">
-            New print job
-          </h1>
-          <p className="text-sm text-muted-foreground text-pretty">
-            Choose your document upload method, select print specifications, and arrange delivery.
-          </p>
+        <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl text-foreground">
+              New print job
+            </h1>
+            <p className="text-sm text-muted-foreground text-pretty">
+              Choose your document upload method, select print specifications, and arrange delivery.
+            </p>
+          </div>
+          <Link
+            href="/topsheet"
+            className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-primary/30 bg-primary/10 px-3.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15 sm:self-auto"
+          >
+            <FileSpreadsheet className="size-4" aria-hidden="true" />
+            Create KUET Topsheet
+          </Link>
         </div>
+
+        {topsheetNotice && (
+          <div
+            role="status"
+            className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3 text-sm text-foreground"
+          >
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              {topsheetNotice}
+            </span>
+            <button
+              type="button"
+              onClick={() => setTopsheetNotice(null)}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Success Alert Banner with WhatsApp / Telegram actions */}
         {lastJob && (
