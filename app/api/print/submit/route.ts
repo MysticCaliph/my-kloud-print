@@ -10,6 +10,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 export const runtime = 'nodejs'
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024 // 52,428,800 bytes
+const STORAGE_BUCKET = 'print-files'
 const MAX_PAGES = 2000
 const MAX_COPIES = 99
 
@@ -321,6 +322,9 @@ export async function POST(request: Request) {
   }
 
   const fileValue = form.get('file')
+  const storagePathValue = form.get('storagePath')
+  const originalFilenameValue = form.get('originalFilename')
+  const documentPageCountValue = form.get('documentPageCount')
   const submittedUserId = form.get('userId')
   const phoneValue = form.get('customerPhone')
   const deliveryOptionValue = form.get('deliveryOption')
@@ -380,31 +384,68 @@ export async function POST(request: Request) {
 
   let originalFilename = 'document.pdf'
   let originalPdfBuffer: Uint8Array | null = null
+  let uploadedStoragePath: string | null = null
+  let pdfActualPageCount = totalPages
 
   if (uploadMethod === 'DIRECT') {
-    if (!(fileValue instanceof File)) {
+    const documentPageCount = parsePositiveInteger(documentPageCountValue)
+
+    if (typeof storagePathValue === 'string' && storagePathValue.trim()) {
+      const candidatePath = storagePathValue.trim()
+      if (!candidatePath.startsWith(`${user.id}/`) || candidatePath.includes('..')) {
+        return jsonError('Invalid uploaded file reference.', 403)
+      }
+      uploadedStoragePath = candidatePath
+      const { data: downloadedBlob, error: downloadError } = await supabaseAdmin.storage
+        .from(STORAGE_BUCKET)
+        .download(candidatePath)
+      if (downloadError || !downloadedBlob) {
+        console.error('Failed to download uploaded PDF from storage:', downloadError)
+        return jsonError('Could not retrieve your uploaded PDF file. Please try again.', 400)
+      }
+      if (downloadedBlob.size === 0 || downloadedBlob.size > MAX_FILE_SIZE) {
+        return jsonError(
+          'The PDF must be between 1 byte and 50 MB (52,428,800 bytes). For larger files, please choose the WhatsApp or Telegram option.',
+          400,
+        )
+      }
+      const rawName =
+        typeof originalFilenameValue === 'string' && originalFilenameValue.trim()
+          ? originalFilenameValue.trim()
+          : candidatePath.split('/').pop() || 'original.pdf'
+      originalFilename = rawName.replace(/[\\/\r\n"]/g, '_').trim() || 'original.pdf'
+      originalPdfBuffer = new Uint8Array(await downloadedBlob.arrayBuffer())
+    } else if (fileValue instanceof File) {
+      if (fileValue.size === 0 || fileValue.size > MAX_FILE_SIZE) {
+        return jsonError(
+          'The PDF must be between 1 byte and 50 MB (52,428,800 bytes). For larger files, please choose the WhatsApp or Telegram option.',
+          400,
+        )
+      }
+      if (
+        !fileValue.name.toLowerCase().endsWith('.pdf') &&
+        fileValue.type !== 'application/pdf'
+      ) {
+        return jsonError('Only PDF files are accepted for direct upload.', 400)
+      }
+      originalFilename =
+        fileValue.name.replace(/[\\/\r\n"]/g, '_').trim() || 'original.pdf'
+      originalPdfBuffer = new Uint8Array(await fileValue.arrayBuffer())
+    } else {
       return jsonError('A PDF file is required for direct upload.', 400)
     }
-    if (fileValue.size === 0 || fileValue.size > MAX_FILE_SIZE) {
-      return jsonError(
-        'The PDF must be between 1 byte and 50 MB (52,428,800 bytes). For larger files, please choose the WhatsApp or Telegram option.',
-        400,
-      )
-    }
-    if (
-      !fileValue.name.toLowerCase().endsWith('.pdf') &&
-      fileValue.type !== 'application/pdf'
-    ) {
-      return jsonError('Only PDF files are accepted for direct upload.', 400)
-    }
-    originalFilename =
-      fileValue.name.replace(/[\\/\r\n"]/g, '_').trim() || 'original.pdf'
 
     try {
-      originalPdfBuffer = new Uint8Array(await fileValue.arrayBuffer())
-      const pdfDoc = await PDFDocument.load(originalPdfBuffer)
-      if (pdfDoc.getPageCount() !== totalPages) {
-        return jsonError('The submitted page count does not match the uploaded PDF.', 400)
+      const pdfDoc = await PDFDocument.load(originalPdfBuffer, { ignoreEncryption: true })
+      pdfActualPageCount = pdfDoc.getPageCount()
+      if (pdfActualPageCount < 1 || pdfActualPageCount > MAX_PAGES) {
+        return jsonError(`PDF page count must be between 1 and ${MAX_PAGES}.`, 400)
+      }
+      if (documentPageCount && pdfActualPageCount !== documentPageCount) {
+        return jsonError('The submitted document page count does not match the uploaded PDF.', 400)
+      }
+      if (totalPages > pdfActualPageCount) {
+        return jsonError('Selected pages cannot exceed the total pages in the uploaded PDF.', 400)
       }
     } catch {
       return jsonError('The uploaded file is not a valid PDF.', 400)
@@ -425,7 +466,7 @@ export async function POST(request: Request) {
           new Set(
             parsed
               .map((p) => Number(p))
-              .filter((p) => Number.isInteger(p) && p >= 1 && p <= totalPages),
+              .filter((p) => Number.isInteger(p) && p >= 1 && p <= pdfActualPageCount),
           ),
         ).sort((a, b) => a - b)
         if (validPages.length > 0) {
@@ -443,10 +484,10 @@ export async function POST(request: Request) {
     uploadMethod === 'DIRECT' &&
     originalPdfBuffer &&
     selectedPageNumbers.length > 0 &&
-    selectedPageNumbers.length < totalPages
+    selectedPageNumbers.length < pdfActualPageCount
   ) {
     try {
-      const srcDoc = await PDFDocument.load(originalPdfBuffer)
+      const srcDoc = await PDFDocument.load(originalPdfBuffer, { ignoreEncryption: true })
       const trimmedDoc = await PDFDocument.create()
       const copiedPages = await trimmedDoc.copyPages(
         srcDoc,
@@ -525,7 +566,7 @@ export async function POST(request: Request) {
         total_cost_poisha: totalCostPoisha,
         original_filename: originalFilename,
         telegram_file_id: null,
-        file_storage_path: null,
+        file_storage_path: uploadedStoragePath,
         status: 'QUEUED',
       })
       .select('id')
@@ -591,8 +632,15 @@ export async function POST(request: Request) {
 
         await supabaseAdmin
           .from('print_jobs')
-          .update({ telegram_file_id: telegramFileId })
+          .update({ telegram_file_id: telegramFileId, file_storage_path: null })
           .eq('id', job.id)
+
+        if (uploadedStoragePath) {
+          await supabaseAdmin.storage
+            .from(STORAGE_BUCKET)
+            .remove([uploadedStoragePath])
+            .catch(() => {})
+        }
       } catch (tgError) {
         console.error('Telegram dispatch error for DIRECT upload:', tgError)
       }

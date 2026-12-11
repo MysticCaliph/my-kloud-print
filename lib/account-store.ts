@@ -20,7 +20,7 @@ export interface AccountPrintOrder {
   address: string
   notes?: string | null
   total: number
-  status: 'QUEUED' | 'PRINTED' | 'DELIVERED' | 'CANCELLED'
+  status: 'QUEUED' | 'PRINTED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
   fileStoragePath?: string | null
 }
 

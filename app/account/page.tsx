@@ -58,9 +58,11 @@ function OrderStatus({ status }: { status: AccountPrintOrder['status'] }) {
       ? 'border-amber-400/25 bg-amber-400/10 text-amber-300'
       : status === 'PRINTED'
         ? 'border-sky-400/25 bg-sky-400/10 text-sky-300'
-        : status === 'CANCELLED'
-          ? 'border-rose-400/25 bg-rose-400/10 text-rose-300'
-          : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300'
+        : status === 'DISPATCHED'
+          ? 'border-violet-400/25 bg-violet-400/10 text-violet-300'
+          : status === 'CANCELLED'
+            ? 'border-rose-400/25 bg-rose-400/10 text-rose-300'
+            : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300'
 
   return (
     <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-wider ${style}`}>
@@ -134,72 +136,108 @@ export default function AccountPage() {
     const refreshActivity = async () => {
       setActivityError(null)
       const supabase = createSupabaseBrowserClient()
-      const { data, error } = await supabase
-        .from('print_jobs')
-        .select(
-          'token, created_at, total_pages, original_filename, paper_size, color_mode, print_side, upload_method, copies, delivery_option, delivery_address, delivery_notes, total_cost_poisha, status, file_storage_path',
-        )
-        .eq('user_id', account.id)
-        .order('created_at', { ascending: false })
-      const {
-        data: notificationData,
-        error: notificationLoadError,
-      } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', account.id)
-        .order('created_at', { ascending: false })
+      const [
+        { data, error },
+        { data: notificationData, error: notificationLoadError },
+        { data: ledgerData },
+      ] = await Promise.all([
+        supabase
+          .from('print_jobs')
+          .select(
+            'token, created_at, total_pages, original_filename, paper_size, color_mode, print_side, upload_method, copies, delivery_option, delivery_address, delivery_notes, total_cost_poisha, status, file_storage_path',
+          )
+          .eq('user_id', account.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('notifications')
+          .select('*')
+          .eq('user_id', account.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('wallet_ledger')
+          .select('id, transaction_type, amount_poisha, status, created_at')
+          .order('created_at', { ascending: false }),
+      ])
       if (!active) return
       if (error) {
         setActivityError(error.message)
         setOrders([])
       } else {
         setOrders(
-          data.map((job) => ({
-            token: job.token,
-            submittedAt: job.created_at,
-            fileName: job.original_filename || 'Print job document',
-            pages: job.total_pages,
-            paperSize: job.paper_size === 'LEGAL' ? 'Legal' : job.paper_size,
-            color: 'B&W',
-            printSide: job.print_side === 'DUPLEX' ? 'DUPLEX' : 'SINGLE',
-            uploadMethod: job.upload_method || 'DIRECT',
-
-
-
-
-            copies: job.copies,
-            deliveryOption: job.delivery_option,
-            address: job.delivery_address || job.delivery_option || 'Flexible / Standard',
-            notes: job.delivery_notes,
-            total: job.total_cost_poisha / 100,
-            fileStoragePath: job.file_storage_path,
-            status:
-              job.status?.toUpperCase() === 'PRINTED'
+          data.map((job) => {
+            const normalizedStatus = job.status?.toUpperCase()
+            const mappedStatus: AccountPrintOrder['status'] =
+              normalizedStatus === 'PRINTED'
                 ? 'PRINTED'
-                : job.status?.toUpperCase() === 'DELIVERED'
-                  ? 'DELIVERED'
-                  : job.status?.toUpperCase() === 'CANCELLED'
-                    ? 'CANCELLED'
-                    : 'QUEUED',
-          })),
+                : normalizedStatus === 'DISPATCHED'
+                  ? 'DISPATCHED'
+                  : normalizedStatus === 'DELIVERED'
+                    ? 'DELIVERED'
+                    : normalizedStatus === 'CANCELLED'
+                      ? 'CANCELLED'
+                      : 'QUEUED'
+
+            return {
+              token: job.token,
+              submittedAt: job.created_at,
+              fileName: job.original_filename || 'Print job document',
+              pages: job.total_pages,
+              paperSize: job.paper_size === 'LEGAL' ? 'Legal' : job.paper_size,
+              color: 'B&W',
+              printSide: job.print_side === 'DUPLEX' ? 'DUPLEX' : 'SINGLE',
+              uploadMethod: job.upload_method || 'DIRECT',
+              copies: job.copies,
+              deliveryOption: job.delivery_option,
+              address: job.delivery_address || job.delivery_option || 'Flexible / Standard',
+              notes: job.delivery_notes,
+              total: job.total_cost_poisha / 100,
+              fileStoragePath: job.file_storage_path,
+              status: mappedStatus,
+            }
+          }),
         )
       }
 
-      const derivedLedger: WalletTransaction[] = []
-      if (data) {
-        for (const job of data) {
-          const isCancelled = job.status?.toUpperCase() === 'CANCELLED'
-          derivedLedger.push({
+      if (ledgerData && ledgerData.length > 0) {
+        setLedger(
+          ledgerData.map((entry) => {
+            const txType = String(entry.transaction_type || '').toUpperCase()
+            const isCredit = txType.includes('CREDIT') || txType.includes('TOP') || txType.includes('REFUND')
+            const isRefund = txType.includes('REFUND')
+            const normalizedStatus = String(entry.status || '').toUpperCase()
+            return {
+              id: entry.id,
+              date: entry.created_at,
+              type: isCredit ? 'TOP_UP' : 'PRINT_JOB',
+              description: isRefund
+                ? 'Order Refund Credited'
+                : isCredit
+                  ? 'Wallet Top-up Credit'
+                  : 'Print Job Deduction',
+              amount: Math.abs(Number(entry.amount_poisha || 0)) / 100,
+              trxId: null,
+              status: isRefund
+                ? 'REFUNDED'
+                : normalizedStatus === 'FAILED'
+                  ? 'FAILED'
+                  : 'COMPLETED',
+            }
+          }),
+        )
+      } else if (data) {
+        setLedger(
+          data.map((job) => ({
             id: `job-${job.token}`,
             date: job.created_at,
             type: 'PRINT_JOB',
             description: `Print Order ${job.token} (${job.total_pages}p × ${job.copies})`,
             amount: Number(job.total_cost_poisha) / 100,
             trxId: job.token,
-            status: isCancelled ? 'REFUNDED' : 'COMPLETED',
-          })
-        }
+            status: job.status?.toUpperCase() === 'CANCELLED' ? 'REFUNDED' : 'COMPLETED',
+          })),
+        )
+      } else {
+        setLedger([])
       }
 
       if (notificationLoadError) {
@@ -207,42 +245,23 @@ export default function AccountPage() {
         setNotifications([])
       } else {
         setNotificationError(null)
-        const mappedNotifications = (notificationData ?? []).map((notification) => {
-          const row = notification as typeof notification & {
-            type?: string
-            notification_type?: string
-          }
-          const title = row.title ?? 'Notification'
-          const message = row.message ?? ''
-          const match = message.match(/৳\s*([0-9]+(?:\.[0-9]+)?)/)
-          if (title.toLowerCase().includes('credit') || title.toLowerCase().includes('top')) {
-            const parsedAmt = match ? Number(match[1]) : 0
-            if (parsedAmt > 0) {
-              derivedLedger.push({
-                id: `topup-${row.id}`,
-                date: row.created_at,
-                type: 'TOP_UP',
-                description: title,
-                amount: parsedAmt,
-                trxId: null,
-                status: 'COMPLETED',
-              })
+        setNotifications(
+          (notificationData ?? []).map((notification) => {
+            const row = notification as typeof notification & {
+              type?: string
+              notification_type?: string
             }
-          }
-          return {
-            id: row.id,
-            type: row.type ?? row.notification_type ?? '',
-            title,
-            message,
-            created_at: row.created_at,
-            is_read: Boolean(row.is_read),
-          }
-        })
-        setNotifications(mappedNotifications)
+            return {
+              id: row.id,
+              type: row.type ?? row.notification_type ?? '',
+              title: row.title ?? 'Notification',
+              message: row.message ?? '',
+              created_at: row.created_at,
+              is_read: Boolean(row.is_read),
+            }
+          }),
+        )
       }
-
-      derivedLedger.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      setLedger(derivedLedger)
     }
     void refreshActivity()
     return () => {
@@ -392,9 +411,22 @@ export default function AccountPage() {
                       {account.balance === null ? 'Unavailable' : formatBDT(account.balance)}
                     </p>
                   </div>
-                  <p className="text-sm leading-6 text-slate-300">
-                    Need to top up your wallet? Pay cash to an operator at the print shop or request credit.
-                  </p>
+                  <div className="space-y-2.5">
+                    <p className="text-sm leading-6 text-slate-300">
+                      Need to top up your wallet? Pay cash to an operator or send via bKash/Nagad to{' '}
+                      <span className="font-mono font-semibold text-white">01518962340</span> and message your phone number.
+                    </p>
+                    <a
+                      href={`https://wa.me/8801518962340?text=${encodeURIComponent(
+                        `Hello PrintKloud! I would like to top up my wallet.\nName: ${account.name}\nPhone: ${account.phone || account.email}`,
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-3.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                    >
+                      Request Top-up on WhatsApp (01518962340)
+                    </a>
+                  </div>
                 </div>
               </article>
             </section>

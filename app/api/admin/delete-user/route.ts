@@ -112,8 +112,10 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    console.error('Admin user print-file deletion failed:', error)
-    return jsonError(message, 500)
+    if (!message.toLowerCase().includes('bucket not found')) {
+      console.error('Admin user print-file deletion failed:', error)
+      return jsonError(message, 500)
+    }
   }
 
   const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(userId)

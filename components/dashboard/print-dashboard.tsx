@@ -55,7 +55,8 @@ const STANDARD_DELIVERY_OPTIONS = [
   'Pick up from Laboratory School or Mohona Shop (Anytime)',
 ] as const
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+// Files larger than 4 MB bypass Vercel's 4.5 MB serverless body limit via Supabase signed upload URL.
+const DIRECT_INLINE_MAX_BYTES = 4 * 1024 * 1024
 
 function CopyableOrderMessageBox({
   messageText,
@@ -179,7 +180,6 @@ export function PrintDashboard() {
   const [options, setOptions] = useState<PrintOptions>(DEFAULT_OPTIONS)
   const [isAccountOpen, setIsAccountOpen] = useState(false)
   const [isCheckoutPromptOpen, setIsCheckoutPromptOpen] = useState(false)
-  const [isGuest, setIsGuest] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
 
@@ -248,7 +248,7 @@ export function PrintDashboard() {
       })
     : ''
 
-  async function handleSubmit(continueAsGuest = isGuest) {
+  async function handleSubmit() {
     if (!hasJob) return
     if (isCustomPlace && !customDeliveryAddress.trim()) {
       setSubmissionError(
@@ -256,106 +256,124 @@ export function PrintDashboard() {
       )
       return
     }
-    if (account && (balance === null || price.grandTotal > balance)) return
-    if (!account && !continueAsGuest) {
+    if (!account) {
       setIsCheckoutPromptOpen(true)
       return
     }
+    if (balance === null || price.grandTotal > balance) return
     setSubmissionError(null)
     setIsSubmitting(true)
 
     try {
-      if (!account) {
-        if (continueAsGuest) {
-          await wait(1000)
-          const dummyToken = `#PRT-${Math.floor(1000 + Math.random() * 9000)}-GUEST`
-          setLastJob({
-            name: uploadMethod === 'DIRECT' ? file?.name || 'Document' : `${uploadMethod} Print`,
-            total: price.grandTotal,
-            printCost: price.printCost,
-            deliveryFee: price.deliveryFee,
-            paymentMethod: 'delivery',
-            token: dummyToken,
-            uploadMethod,
-            paperSize: options.paperSize,
-            printSide: options.side,
-            pages: effectivePageCount,
-            copies: options.copies,
-            customerName: 'Guest Customer',
-            customerPhone: 'On Delivery',
-            deliveryOption: deliveryOption || 'Flexible / Skip',
-            deliveryAddress: isCustomPlace ? customDeliveryAddress.trim() : '',
-            deliveryNotes: printingNotes.trim(),
+      if (!account.phone.trim()) {
+        throw new Error('Add a phone number to your account before submitting a print job.')
+      }
+
+      const formData = new FormData()
+      formData.append('userId', account.id)
+      formData.append('uploadMethod', uploadMethod)
+      formData.append('totalPages', String(effectivePageCount))
+      formData.append('paperSize', options.paperSize)
+      formData.append('printSide', options.side === 'duplex' ? 'DUPLEX' : 'SINGLE')
+      formData.append('colorMode', 'bw')
+      formData.append('copies', String(options.copies))
+      formData.append('totalCostPoisha', String(price.grandTotalPoisha))
+      formData.append('customerPhone', account.phone)
+      formData.append('deliveryOption', deliveryOption)
+      if (isCustomPlace && customDeliveryAddress.trim()) {
+        formData.append('deliveryAddress', customDeliveryAddress.trim())
+      }
+      if (printingNotes.trim()) {
+        formData.append('deliveryNotes', printingNotes.trim())
+      }
+
+      if (uploadMethod === 'DIRECT' && file) {
+        formData.append('documentPageCount', String(file.pageCount))
+        formData.append('selectedPages', JSON.stringify(selectedPages))
+        formData.append(
+          'pageRange',
+          selectedPages.length === file.pageCount ? 'All' : pagesToRange(selectedPages),
+        )
+
+        if (file.size > DIRECT_INLINE_MAX_BYTES) {
+          // Upload directly to Supabase Storage via signed URL to support up to 50 MB on Vercel
+          const urlRes = await fetch('/api/print/upload-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, size: file.size }),
           })
-        }
-      } else {
-        if (!account.phone.trim()) {
-          throw new Error('Add a phone number to your account before submitting a print job.')
-        }
+          const urlData = (await urlRes.json().catch(() => ({}))) as {
+            success?: boolean
+            storagePath?: string
+            signedUrl?: string
+            error?: string
+          }
+          if (!urlRes.ok || !urlData.success || !urlData.signedUrl || !urlData.storagePath) {
+            throw new Error(urlData.error ?? 'Could not initialize large PDF upload.')
+          }
 
-        const formData = new FormData()
-        formData.append('userId', account.id)
-        formData.append('uploadMethod', uploadMethod)
-        formData.append('totalPages', String(effectivePageCount))
-        formData.append('paperSize', options.paperSize)
-        formData.append('printSide', options.side === 'duplex' ? 'DUPLEX' : 'SINGLE')
-        formData.append('colorMode', 'bw')
-        formData.append('copies', String(options.copies))
-        formData.append('totalCostPoisha', String(price.grandTotalPoisha))
-        formData.append('customerPhone', account.phone)
-        formData.append('deliveryOption', deliveryOption)
-        if (isCustomPlace && customDeliveryAddress.trim()) {
-          formData.append('deliveryAddress', customDeliveryAddress.trim())
-        }
-        if (printingNotes.trim()) {
-          formData.append('deliveryNotes', printingNotes.trim())
-        }
+          const uploadRes = await fetch(urlData.signedUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/pdf' },
+            body: file.file,
+          })
+          if (!uploadRes.ok) {
+            throw new Error('Failed to upload large PDF file. Please try again or use Telegram/WhatsApp.')
+          }
 
-        if (uploadMethod === 'DIRECT' && file) {
+          formData.append('storagePath', urlData.storagePath)
+          formData.append('originalFilename', file.name)
+        } else {
           formData.append('file', file.file, file.name)
-          formData.append('selectedPages', JSON.stringify(selectedPages))
-          formData.append(
-            'pageRange',
-            selectedPages.length === file.pageCount ? 'All' : pagesToRange(selectedPages),
+        }
+      }
+
+      const response = await fetch('/api/print/submit', {
+        method: 'POST',
+        body: formData,
+      })
+
+      let result: {
+        success?: boolean
+        token?: string
+        job_id?: string
+        error?: string
+      } = {}
+      try {
+        result = (await response.json()) as typeof result
+      } catch {
+        if (response.status === 413) {
+          throw new Error(
+            'The PDF file is too large for inline upload. Please try again or use WhatsApp/Telegram.',
           )
         }
-
-        const response = await fetch('/api/print/submit', {
-          method: 'POST',
-          body: formData,
-        })
-        const result = (await response.json()) as {
-          success?: boolean
-          token?: string
-          job_id?: string
-          error?: string
-        }
-
-        if (!response.ok || !result.success || !result.token) {
-          throw new Error(result.error ?? 'Order submission failed. Please try again.')
-        }
-
-        setLastJob({
-          name: uploadMethod === 'DIRECT' ? file?.name || 'Document' : `${uploadMethod} Order`,
-          total: price.grandTotal,
-          printCost: price.printCost,
-          deliveryFee: price.deliveryFee,
-          paymentMethod: 'wallet',
-          token: result.token,
-          uploadMethod,
-          paperSize: options.paperSize,
-          printSide: options.side,
-          pages: effectivePageCount,
-          copies: options.copies,
-          customerName: account.name || 'Customer',
-          customerPhone: account.phone,
-          deliveryOption: deliveryOption || 'Flexible / Skip',
-          deliveryAddress: isCustomPlace ? customDeliveryAddress.trim() : '',
-          deliveryNotes: printingNotes.trim(),
-          jobId: result.job_id,
-        })
-        await refresh()
+        throw new Error(`Server returned an unexpected response (${response.status}).`)
       }
+
+      if (!response.ok || !result.success || !result.token) {
+        throw new Error(result.error ?? 'Order submission failed. Please try again.')
+      }
+
+      setLastJob({
+        name: uploadMethod === 'DIRECT' ? file?.name || 'Document' : `${uploadMethod} Order`,
+        total: price.grandTotal,
+        printCost: price.printCost,
+        deliveryFee: price.deliveryFee,
+        paymentMethod: 'wallet',
+        token: result.token,
+        uploadMethod,
+        paperSize: options.paperSize,
+        printSide: options.side,
+        pages: effectivePageCount,
+        copies: options.copies,
+        customerName: account.name || 'Customer',
+        customerPhone: account.phone,
+        deliveryOption: deliveryOption || 'Flexible / Skip',
+        deliveryAddress: isCustomPlace ? customDeliveryAddress.trim() : '',
+        deliveryNotes: printingNotes.trim(),
+        jobId: result.job_id,
+      })
+      await refresh()
 
       setFile(null)
       setSelectedPages([])
@@ -363,7 +381,6 @@ export function PrintDashboard() {
       setDeliveryOption('')
       setCustomDeliveryAddress('')
       setPrintingNotes('')
-      setIsGuest(false)
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : 'Order submission failed.')
     } finally {
@@ -803,7 +820,7 @@ export function PrintDashboard() {
               <SubmitAction
                 isSignedIn={Boolean(account)}
                 isWalletReady={balance !== null}
-                isGuest={isGuest && !account}
+                isGuest={false}
                 hasJob={hasJob}
                 balance={balance}
                 grandTotal={price.grandTotal}
@@ -824,29 +841,25 @@ export function PrintDashboard() {
       <Dialog open={isCheckoutPromptOpen} onOpenChange={setIsCheckoutPromptOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>How would you like to submit?</DialogTitle>
+            <DialogTitle>Sign in required to place order</DialogTitle>
             <DialogDescription>
-              Sign in to pay from your wallet, or continue as a guest and pay on delivery.
+              Sign in or create a free PrintKloud account so we can generate your official order token, track your print job, and deduct payment from your wallet.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button
               variant="outline"
+              onClick={() => setIsCheckoutPromptOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
               onClick={() => {
                 setIsCheckoutPromptOpen(false)
                 setIsAccountOpen(true)
               }}
             >
               Sign in / Create account
-            </Button>
-            <Button
-              onClick={() => {
-                setIsCheckoutPromptOpen(false)
-                setIsGuest(true)
-                void handleSubmit(true)
-              }}
-            >
-              Continue as guest
             </Button>
           </div>
         </DialogContent>

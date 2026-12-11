@@ -97,16 +97,6 @@ export async function POST(request: Request) {
   }
 
   const formattedCredit = (amountPoisha / 100).toFixed(2)
-  try {
-    await supabaseAdmin.from('notifications').insert({
-      user_id: targetUserId,
-      title: 'Wallet Credited',
-      message: `৳${formattedCredit} has been added to your PrintKloud wallet balance.`,
-      is_read: false,
-    })
-  } catch {
-    // Non-blocking notification insert
-  }
 
   return NextResponse.json({
     success: true,
