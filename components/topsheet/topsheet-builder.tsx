@@ -60,7 +60,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
     <div className="mx-auto w-full max-w-[540px]">
       <div
         className="relative aspect-[210/297] w-full overflow-hidden rounded-lg border border-white/15 bg-white text-black shadow-2xl shadow-black/50"
-        style={{ fontFamily: '"Times New Roman", Times, Georgia, serif' }}
+        style={{ fontFamily: '"DejaVu Serif", Georgia, "Times New Roman", serif' }}
       >
         {data.template === 'sessional' ? (
           <div className="flex h-full flex-col px-[10.5%] pb-[7%] pt-[7.5%]">
@@ -73,10 +73,10 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 className="h-12 w-auto shrink-0 object-contain sm:h-14"
               />
               <div className="text-center leading-tight">
-                <p className="text-[14px] font-bold tracking-tight sm:text-[17px]">
+                <p className="text-[13px] font-bold tracking-tight sm:text-[15.5px]">
                   Khulna University of
                 </p>
-                <p className="text-[14px] font-bold tracking-tight sm:text-[17px]">
+                <p className="text-[13px] font-bold tracking-tight sm:text-[15.5px]">
                   Engineering &amp; Technology
                 </p>
               </div>
@@ -84,18 +84,18 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
 
             {/* Boxed Heading */}
             <div className="mt-4 flex justify-center">
-              <div className="border border-black px-5 py-0.5 text-[10px] font-bold tracking-wide uppercase sm:text-[11px]">
+              <div className="border border-black px-5 py-0.5 text-[9.5px] font-bold tracking-wide uppercase sm:text-[10.5px]">
                 {(data.sessionalHeading || 'SESSIONAL REPORT').toUpperCase()}
               </div>
             </div>
 
             {/* Underlined Fields */}
-            <div className="mt-5 space-y-2.5 text-[9.5px] sm:text-[10.5px]">
+            <div className="mt-5 space-y-2.5 text-[8.8px] sm:text-[9.8px]">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate">{deptHeading}</span>
                 <div className="flex shrink-0 items-baseline gap-1">
                   <span>Course No.</span>
-                  <span className="inline-block min-w-[64px] border-b border-black px-1 font-bold sm:min-w-[78px]">
+                  <span className="inline-block min-w-[60px] border-b border-black px-1 font-bold sm:min-w-[74px]">
                     {data.courseNo || '\u00A0'}
                   </span>
                 </div>
@@ -123,24 +123,22 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
 
             {/* Remarks Box */}
             <div className="mt-4 flex-1 border border-black p-2">
-              <p className="text-[10px] font-bold italic sm:text-[11px]">Remarks</p>
+              <p className="text-[9.5px] font-bold italic sm:text-[10.5px]">Remarks</p>
             </div>
 
-            {/* Bottom Metadata */}
-            <div className="mt-5 grid grid-cols-2 items-end gap-3 text-[9px] sm:text-[10px]">
+            {/* Bottom Metadata — Strictly Aligned Labels, Colons & Values */}
+            <div className="mt-5 grid grid-cols-2 items-end gap-2 text-[8.5px] sm:text-[9.5px]">
               <div className="space-y-1.5 pb-0.5">
-                <div className="flex gap-1">
-                  <span className="w-[92px] shrink-0 sm:w-[100px]">Date of Performance</span>
-                  <span className="font-bold">
-                    {data.dateOfPerformance ? `: ${formatPreviewDate(data.dateOfPerformance)}` : ''}
-                  </span>
-                </div>
-                <div className="flex gap-1">
-                  <span className="w-[92px] shrink-0 sm:w-[100px]">Date of Submission</span>
-                  <span className="font-bold">
-                    {data.submissionDate ? `: ${formatPreviewDate(data.submissionDate)}` : ''}
-                  </span>
-                </div>
+                {[
+                  ['Date of Performance', formatPreviewDate(data.dateOfPerformance)],
+                  ['Date of Submission', formatPreviewDate(data.submissionDate)],
+                ].map(([label, val]) => (
+                  <div key={label} className="grid grid-cols-[96px_8px_1fr] items-baseline sm:grid-cols-[106px_8px_1fr]">
+                    <span className="whitespace-nowrap">{label}</span>
+                    <span>:</span>
+                    <span className="truncate font-bold">{val}</span>
+                  </div>
+                ))}
               </div>
 
               <div className="space-y-1.5 pl-2">
@@ -151,9 +149,10 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   ['Year', data.year],
                   ['Semester', data.term],
                 ].map(([label, value]) => (
-                  <div key={label} className="flex gap-1">
-                    <span className="w-[50px] shrink-0 sm:w-[56px]">{label}</span>
-                    <span className="truncate font-bold">{value ? `: ${value}` : ''}</span>
+                  <div key={label} className="grid grid-cols-[54px_8px_1fr] items-baseline sm:grid-cols-[60px_8px_1fr]">
+                    <span className="whitespace-nowrap">{label}</span>
+                    <span>:</span>
+                    <span className="truncate font-bold">{value}</span>
                   </div>
                 ))}
               </div>
@@ -173,42 +172,36 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
 
             {/* University Name */}
             <div className="mt-2.5 text-center leading-tight">
-              <p className="text-[16px] font-bold sm:text-[19px]">Khulna University of</p>
-              <p className="text-[16px] font-bold sm:text-[19px]">Engineering &amp; Technology</p>
+              <p className="text-[15.5px] sm:text-[18px]">Khulna University of</p>
+              <p className="text-[15.5px] sm:text-[18px]">Engineering &amp; Technology</p>
             </div>
 
             {/* Department Subtitle */}
-            <p className="mt-3 text-center text-[10.5px] leading-snug sm:text-[12px]">
+            <p className="mt-3 text-center text-[10px] leading-snug sm:text-[11.5px]">
               Department: {deptHeading}
             </p>
 
-            {/* Course & Assignment Details */}
-            <div className="mt-5 space-y-2 text-[10px] sm:text-[11.5px]">
-              <p>
-                <span className="font-bold">Course Title:</span> {data.courseTitle}
-              </p>
-              <p>
-                <span className="font-bold">Course No.:</span> {data.courseNo}
-              </p>
-              <p>
-                <span className="font-bold">
-                  {(data.documentLabel || 'Assignment No.').replace(/:$/, '')}:
-                </span>{' '}
-                {data.assignmentNo}
-              </p>
-              <p className="line-clamp-3">
-                <span className="font-bold">Topic:</span> {data.topic}
-              </p>
-              <p>
-                <span className="font-bold">Submission Date:</span>{' '}
-                {formatPreviewDate(data.submissionDate)}
-              </p>
+            {/* Strictly Aligned Course & Report Details */}
+            <div className="mt-5 space-y-2 text-[9.5px] sm:text-[10.8px]">
+              {[
+                ['Course Title', data.courseTitle],
+                ['Course No.', data.courseNo],
+                ['Report No.', data.reportNo],
+                ['Topic', data.topic],
+                ['Submission Date', formatPreviewDate(data.submissionDate)],
+              ].map(([label, val]) => (
+                <div key={label} className="grid grid-cols-[94px_8px_1fr] items-baseline sm:grid-cols-[106px_8px_1fr]">
+                  <span className="whitespace-nowrap">{label}</span>
+                  <span>:</span>
+                  <span className="line-clamp-2">{val}</span>
+                </div>
+              ))}
             </div>
 
-            {/* Submitted To | Submitted By Table */}
-            <div className="mt-auto grid min-h-[34%] grid-cols-2 border border-black text-[9.5px] sm:text-[10.5px]">
+            {/* Submitted To | Submitted By Table — Uniform Left Alignment */}
+            <div className="mt-auto grid min-h-[34%] grid-cols-2 border border-black text-[9px] sm:text-[10px]">
               <div className="border-r border-black p-2.5">
-                <p className="font-bold sm:text-[11.5px]">Submitted To:</p>
+                <p className="font-bold sm:text-[11px]">Submitted To:</p>
                 {data.teacherName && (
                   <div className="mt-2 leading-snug">
                     <p className="font-bold">{data.teacherName}</p>
@@ -227,19 +220,30 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 )}
               </div>
 
-              <div className="flex flex-col p-2.5">
-                <p className="font-bold sm:text-[11.5px]">Submitted By:</p>
-                <div className="mt-2 text-center leading-snug">
-                  {data.studentName && <p className="font-bold">{data.studentName}</p>}
-                  <p>{deptHeading}</p>
-                  <p className="mt-1 font-bold">Roll: {data.studentRoll || '________'}</p>
+              <div className="flex flex-col p-2.5 text-left">
+                <p className="font-bold sm:text-[11px]">Submitted By:</p>
+                <div className="mt-2 space-y-1">
+                  {[
+                    ['Name', data.studentName, true],
+                    ['Roll', data.studentRoll, true],
+                    ['Year', data.year, false],
+                    ['Semester', data.term, false],
+                    ...(data.studentSection ? [['Section', data.studentSection, false]] : []),
+                    ...(data.studentGroup ? [['Group', data.studentGroup, false]] : []),
+                  ].map(([label, value, isBold]) => (
+                    <div
+                      key={String(label)}
+                      className="grid grid-cols-[48px_8px_1fr] items-baseline sm:grid-cols-[54px_8px_1fr]"
+                    >
+                      <span className="whitespace-nowrap">{String(label)}</span>
+                      <span>:</span>
+                      <span className={cn('break-words', isBold && 'font-bold')}>
+                        {String(value)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                <div className="mt-2.5 space-y-0.5 text-left">
-                  <p>Year: {data.year}</p>
-                  <p>Term: {data.term}</p>
-                  {data.studentSection && <p>Section: {data.studentSection}</p>}
-                  {data.studentGroup && <p>Group: {data.studentGroup}</p>}
-                </div>
+                <p className="mt-2 text-[8.5px] leading-snug sm:text-[9.2px]">{deptHeading}</p>
               </div>
             </div>
           </div>
@@ -266,7 +270,6 @@ export function TopsheetBuilder() {
   const [isSendingToPrint, setIsSendingToPrint] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Load saved student preferences from localStorage once on mount
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
@@ -289,7 +292,6 @@ export function TopsheetBuilder() {
     }
   }, [])
 
-  // Pre-fill student name from signed-in PrintKloud account if empty
   useEffect(() => {
     if (!account?.name) return
     setForm((prev) => (prev.studentName ? prev : { ...prev, studentName: account.name }))
@@ -337,7 +339,7 @@ export function TopsheetBuilder() {
       courseTitle: '',
       experimentNo: '',
       experimentName: '',
-      assignmentNo: '',
+      reportNo: '',
       topic: '',
       dateOfPerformance: '',
       submissionDate: '',
@@ -400,7 +402,7 @@ export function TopsheetBuilder() {
               KUET Topsheet Generator
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Generate clean A4 Sessional Report and Assignment cover pages for all 21 KUET departments—download free or print directly on PrintKloud.
+              Generate clean A4 Sessional Report and Report Cover pages for all 21 KUET departments—download free or print directly on PrintKloud.
             </p>
           </div>
           <button
@@ -452,10 +454,10 @@ export function TopsheetBuilder() {
 
                 <button
                   type="button"
-                  onClick={() => switchTemplate('assignment')}
+                  onClick={() => switchTemplate('report')}
                   className={cn(
                     'flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all',
-                    form.template === 'assignment'
+                    form.template === 'report'
                       ? 'border-primary bg-primary/10 ring-2 ring-primary/35'
                       : 'border-border bg-background/50 hover:border-muted-foreground/40',
                   )}
@@ -464,9 +466,9 @@ export function TopsheetBuilder() {
                     <BookOpen className="size-4" />
                   </span>
                   <div>
-                    <p className="text-sm font-semibold">Assignment / Report</p>
+                    <p className="text-sm font-semibold">Report Cover</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      Classic cover with Submitted To / By table
+                      Classic KUET cover with Submitted To / By table
                     </p>
                   </div>
                 </button>
@@ -476,7 +478,7 @@ export function TopsheetBuilder() {
             {/* Course & Report Information */}
             <section className="rounded-xl border border-border bg-card p-5">
               <h2 className="text-sm font-semibold text-foreground">
-                2. Course &amp; {form.template === 'sessional' ? 'Experiment' : 'Assignment'} Details
+                2. Course &amp; {form.template === 'sessional' ? 'Experiment' : 'Report'} Details
               </h2>
 
               <div className="mt-4 space-y-3.5">
@@ -528,12 +530,12 @@ export function TopsheetBuilder() {
                     </label>
                   ) : (
                     <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                      <span>Assignment / Report No.</span>
+                      <span>Report No.</span>
                       <input
                         type="text"
                         placeholder="e.g. 01"
-                        value={form.assignmentNo}
-                        onChange={(e) => updateField('assignmentNo', e.target.value)}
+                        value={form.reportNo}
+                        onChange={(e) => updateField('reportNo', e.target.value)}
                         className={inputClass}
                       />
                     </label>
@@ -590,17 +592,14 @@ export function TopsheetBuilder() {
 
                     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                        <span>Label Type</span>
-                        <select
-                          value={form.documentLabel}
-                          onChange={(e) => updateField('documentLabel', e.target.value)}
-                          className={selectClass}
-                        >
-                          <option value="Assignment No.">Assignment No.</option>
-                          <option value="Lab Report No.">Lab Report No.</option>
-                          <option value="Report No.">Report No.</option>
-                          <option value="Project No.">Project No.</option>
-                        </select>
+                        <span>Topic / Title</span>
+                        <input
+                          type="text"
+                          placeholder="e.g. Analysis of Inventory Control Models"
+                          value={form.topic}
+                          onChange={(e) => updateField('topic', e.target.value)}
+                          className={inputClass}
+                        />
                       </label>
 
                       <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
@@ -613,24 +612,13 @@ export function TopsheetBuilder() {
                         />
                       </label>
                     </div>
-
-                    <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                      <span>Topic / Title</span>
-                      <input
-                        type="text"
-                        placeholder="e.g. Analysis of Inventory Control Models"
-                        value={form.topic}
-                        onChange={(e) => updateField('topic', e.target.value)}
-                        className={inputClass}
-                      />
-                    </label>
                   </>
                 )}
               </div>
             </section>
 
-            {/* Submitted To (Assignment Template Only) */}
-            {form.template === 'assignment' && (
+            {/* Submitted To (Report Cover Template Only) */}
+            {form.template === 'report' && (
               <section className="rounded-xl border border-border bg-card p-5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-foreground">
@@ -764,7 +752,7 @@ export function TopsheetBuilder() {
             <section className="rounded-xl border border-border bg-card p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-foreground">
-                  {form.template === 'assignment' ? '4.' : '3.'} Student Information
+                  {form.template === 'report' ? '4.' : '3.'} Student Information
                 </h2>
                 <span className="text-[11px] text-muted-foreground">Auto-saved for next time</span>
               </div>
@@ -811,7 +799,7 @@ export function TopsheetBuilder() {
                   </label>
 
                   <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                    <span>{form.template === 'sessional' ? 'Semester' : 'Term'}</span>
+                    <span>Semester</span>
                     <select
                       value={form.term}
                       onChange={(e) => updateField('term', e.target.value)}
@@ -836,7 +824,7 @@ export function TopsheetBuilder() {
                     />
                   </label>
 
-                  {form.template === 'assignment' && (
+                  {form.template === 'report' && (
                     <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
                       <span>Section (Opt.)</span>
                       <input
@@ -897,7 +885,7 @@ export function TopsheetBuilder() {
               </div>
 
               <p className="text-center text-[11px] text-muted-foreground">
-                Generates a print-ready A4 PDF with the KUET crest and subtle PrintKloud corner mark.
+                Generates a print-ready A4 PDF with DejaVu Serif typography, KUET crest, and 30% PrintKloud corner mark.
               </p>
             </div>
           </aside>

@@ -1,7 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
 import { formatDepartmentHeading, getDepartmentByShort } from '@/lib/kuet-departments'
 
-export type TopsheetTemplate = 'sessional' | 'assignment'
+export type TopsheetTemplate = 'sessional' | 'report'
 
 export interface TopsheetFormData {
   template: TopsheetTemplate
@@ -14,13 +15,12 @@ export interface TopsheetFormData {
   experimentNo: string
   experimentName: string
   dateOfPerformance: string
-  // Assignment Cover fields
-  documentLabel: string // e.g. 'Assignment No.' | 'Lab Report No.' | 'Report No.'
-  assignmentNo: string
+  // Report Cover fields
+  reportNo: string
   topic: string
   // Dates
   submissionDate: string
-  // Submitted To (Assignment Cover)
+  // Submitted To (Report Cover)
   teacherName: string
   teacherDesignation: string
   teacherDepartmentShort: string
@@ -45,8 +45,7 @@ export const DEFAULT_TOPSHEET_DATA: TopsheetFormData = {
   experimentNo: '',
   experimentName: '',
   dateOfPerformance: '',
-  documentLabel: 'Assignment No.',
-  assignmentNo: '',
+  reportNo: '',
   topic: '',
   submissionDate: '',
   teacherName: '',
@@ -63,31 +62,44 @@ export const DEFAULT_TOPSHEET_DATA: TopsheetFormData = {
   term: '1st',
 }
 
-// Sanitize non-WinAnsi characters so pdf-lib standard fonts never throw
-function safeWinAnsi(text: string): string {
-  return text
+interface EmbeddedSerifFonts {
+  regular: PDFFont
+  bold: PDFFont
+  boldItalic: PDFFont
+  isCustomUnicode: boolean
+}
+
+function cleanText(text: string, isCustomUnicode: boolean): string {
+  const normalized = text
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\u2026/g, '...')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+
+  if (isCustomUnicode) return normalized
+  return normalized.replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-function formatDisplayDate(raw: string): string {
+function formatDisplayDate(raw: string, isCustomUnicode: boolean): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
-  // Convert HTML date input YYYY-MM-DD to readable DD/MM/YYYY
   const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (isoMatch) {
     return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
   }
-  return safeWinAnsi(trimmed)
+  return cleanText(trimmed, isCustomUnicode)
 }
 
-function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
-  const clean = safeWinAnsi(text)
+function wrapText(
+  text: string,
+  font: PDFFont,
+  size: number,
+  maxWidth: number,
+  isCustomUnicode: boolean,
+): string[] {
+  const clean = cleanText(text, isCustomUnicode)
   if (!clean) return []
   const words = clean.split(' ')
   const lines: string[] = []
@@ -99,7 +111,6 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
       current = candidate
     } else {
       if (current) lines.push(current)
-      // Hard-break single overly long token
       if (font.widthOfTextAtSize(word, size) > maxWidth) {
         let chunk = ''
         for (const ch of word) {
@@ -129,6 +140,35 @@ async function fetchPublicAsset(url: string): Promise<Uint8Array | null> {
   } catch {
     return null
   }
+}
+
+async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerifFonts> {
+  try {
+    const [regularBytes, boldBytes, boldItalicBytes] = await Promise.all([
+      fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
+      fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
+      fetchPublicAsset('/fonts/DejaVuSerif-BoldItalic.ttf'),
+    ])
+
+    if (regularBytes && boldBytes && boldItalicBytes) {
+      pdfDoc.registerFontkit(fontkit)
+      const [regular, bold, boldItalic] = await Promise.all([
+        pdfDoc.embedFont(regularBytes, { subset: true }),
+        pdfDoc.embedFont(boldBytes, { subset: true }),
+        pdfDoc.embedFont(boldItalicBytes, { subset: true }),
+      ])
+      return { regular, bold, boldItalic, isCustomUnicode: true }
+    }
+  } catch {
+    // Graceful fallback to built-in serif fonts
+  }
+
+  const [regular, bold, boldItalic] = await Promise.all([
+    pdfDoc.embedFont(StandardFonts.TimesRoman),
+    pdfDoc.embedFont(StandardFonts.TimesRomanBold),
+    pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
+  ])
+  return { regular, bold, boldItalic, isCustomUnicode: false }
 }
 
 async function drawPrintKloudWatermark(pdfDoc: PDFDocument, page: PDFPage) {
@@ -162,12 +202,11 @@ async function drawSessionalReportPdf(
   pdfDoc: PDFDocument,
   page: PDFPage,
   data: TopsheetFormData,
+  fonts: EmbeddedSerifFonts,
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const times = await pdfDoc.embedFont(StandardFonts.TimesRoman)
-  const timesBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
-  const timesBoldItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic)
+  const { regular, bold, boldItalic, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -178,7 +217,7 @@ async function drawSessionalReportPdf(
   const headerTopY = height - 64
   const crestW = 54
   const crestH = 61
-  const crestX = marginLeft + 26
+  const crestX = marginLeft + 20
   const crestY = headerTopY - crestH
 
   if (kuetLogoBytes) {
@@ -196,37 +235,37 @@ async function drawSessionalReportPdf(
   }
 
   const titleAreaLeft = crestX + crestW + 14
-  const titleAreaWidth = marginRight - titleAreaLeft - 14
+  const titleAreaWidth = marginRight - titleAreaLeft - 8
   const uniLine1 = 'Khulna University of'
   const uniLine2 = 'Engineering & Technology'
-  const uniSize = 20
+  const uniSize = 17.5
 
-  const line1W = timesBold.widthOfTextAtSize(uniLine1, uniSize)
-  const line2W = timesBold.widthOfTextAtSize(uniLine2, uniSize)
+  const line1W = bold.widthOfTextAtSize(uniLine1, uniSize)
+  const line2W = bold.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
     x: titleAreaLeft + (titleAreaWidth - line1W) / 2,
     y: headerTopY - 22,
     size: uniSize,
-    font: timesBold,
+    font: bold,
     color: black,
   })
   page.drawText(uniLine2, {
     x: titleAreaLeft + (titleAreaWidth - line2W) / 2,
-    y: headerTopY - 47,
+    y: headerTopY - 46,
     size: uniSize,
-    font: timesBold,
+    font: bold,
     color: black,
   })
 
   // 2. Centered Boxed Title: SESSIONAL REPORT
-  const headingText = safeWinAnsi(data.sessionalHeading || 'SESSIONAL REPORT').toUpperCase()
-  const headingSize = 12.5
-  const headingW = timesBold.widthOfTextAtSize(headingText, headingSize)
-  const boxW = Math.max(170, headingW + 34)
+  const headingText = cleanText(data.sessionalHeading || 'SESSIONAL REPORT', isCustomUnicode).toUpperCase()
+  const headingSize = 11.5
+  const headingW = bold.widthOfTextAtSize(headingText, headingSize)
+  const boxW = Math.max(176, headingW + 34)
   const boxH = 22
   const boxX = (width - boxW) / 2
-  const boxY = height - 168
+  const boxY = height - 166
 
   page.drawRectangle({
     x: boxX,
@@ -238,35 +277,34 @@ async function drawSessionalReportPdf(
   })
   page.drawText(headingText, {
     x: (width - headingW) / 2,
-    y: boxY + 6.5,
+    y: boxY + 7,
     size: headingSize,
-    font: timesBold,
+    font: bold,
     color: black,
   })
 
   // 3. Underlined Form Fields matching Official KUET Sessional Report
-  const fieldSize = 12
-  let y = height - 214
+  const fieldSize = 10.5
+  let y = height - 212
 
   // Row 1: Department of ... (left) & Course No. _____ (right)
-  const deptText = safeWinAnsi(formatDepartmentHeading(data.departmentShort))
+  const deptText = cleanText(formatDepartmentHeading(data.departmentShort), isCustomUnicode)
   const courseLabel = 'Course No.'
-  const courseNoVal = safeWinAnsi(data.courseNo)
-  const courseFieldWidth = 112
-  const courseLabelW = times.widthOfTextAtSize(courseLabel, fieldSize)
-  const courseStartX = marginRight - courseFieldWidth - courseLabelW - 4
+  const courseNoVal = cleanText(data.courseNo, isCustomUnicode)
+  const courseFieldWidth = 108
+  const courseLabelW = regular.widthOfTextAtSize(courseLabel, fieldSize)
+  const courseStartX = marginRight - courseFieldWidth - courseLabelW - 5
 
-  // Trim/shrink department text if exceptionally long so it never collides with Course No.
   const maxDeptW = courseStartX - marginLeft - 14
   let deptSize = fieldSize
-  while (deptSize > 9.5 && times.widthOfTextAtSize(deptText, deptSize) > maxDeptW) {
-    deptSize -= 0.4
+  while (deptSize > 8.5 && regular.widthOfTextAtSize(deptText, deptSize) > maxDeptW) {
+    deptSize -= 0.35
   }
   page.drawText(deptText, {
     x: marginLeft,
     y,
     size: deptSize,
-    font: times,
+    font: regular,
     color: black,
   })
 
@@ -274,22 +312,22 @@ async function drawSessionalReportPdf(
     x: courseStartX,
     y,
     size: fieldSize,
-    font: times,
+    font: regular,
     color: black,
   })
   const courseLineStartX = courseStartX + courseLabelW + 5
   page.drawLine({
-    start: { x: courseLineStartX, y: y - 2 },
-    end: { x: marginRight, y: y - 2 },
+    start: { x: courseLineStartX, y: y - 2.5 },
+    end: { x: marginRight, y: y - 2.5 },
     thickness: 0.75,
     color: black,
   })
   if (courseNoVal) {
     page.drawText(courseNoVal, {
       x: courseLineStartX + 4,
-      y: y + 1,
+      y: y + 0.5,
       size: fieldSize,
-      font: timesBold,
+      font: bold,
       color: black,
       maxWidth: marginRight - courseLineStartX - 6,
     })
@@ -298,7 +336,7 @@ async function drawSessionalReportPdf(
   // Row 2: Experiment No. _____________________
   y -= 28
   const expNoLabel = 'Experiment No.'
-  const expNoLabelW = times.widthOfTextAtSize(expNoLabel, fieldSize)
+  const expNoLabelW = regular.widthOfTextAtSize(expNoLabel, fieldSize)
   const expNoLineStartX = marginLeft + expNoLabelW + 6
   const expNoLineEndX = marginLeft + contentWidth * 0.56
 
@@ -306,22 +344,22 @@ async function drawSessionalReportPdf(
     x: marginLeft,
     y,
     size: fieldSize,
-    font: times,
+    font: regular,
     color: black,
   })
   page.drawLine({
-    start: { x: expNoLineStartX, y: y - 2 },
-    end: { x: expNoLineEndX, y: y - 2 },
+    start: { x: expNoLineStartX, y: y - 2.5 },
+    end: { x: expNoLineEndX, y: y - 2.5 },
     thickness: 0.75,
     color: black,
   })
-  const expNoVal = safeWinAnsi(data.experimentNo)
+  const expNoVal = cleanText(data.experimentNo, isCustomUnicode)
   if (expNoVal) {
     page.drawText(expNoVal, {
       x: expNoLineStartX + 6,
-      y: y + 1,
+      y: y + 0.5,
       size: fieldSize,
-      font: timesBold,
+      font: bold,
       color: black,
     })
   }
@@ -329,7 +367,7 @@ async function drawSessionalReportPdf(
   // Row 3 & 4: Name of the Experiment __________________________________
   y -= 28
   const expNameLabel = 'Name of the Experiment'
-  const expNameLabelW = times.widthOfTextAtSize(expNameLabel, fieldSize)
+  const expNameLabelW = regular.widthOfTextAtSize(expNameLabel, fieldSize)
   const expNameLine1StartX = marginLeft + expNameLabelW + 6
   const expNameLine1Width = marginRight - expNameLine1StartX
 
@@ -337,33 +375,32 @@ async function drawSessionalReportPdf(
     x: marginLeft,
     y,
     size: fieldSize,
-    font: times,
+    font: regular,
     color: black,
   })
   page.drawLine({
-    start: { x: expNameLine1StartX, y: y - 2 },
-    end: { x: marginRight, y: y - 2 },
+    start: { x: expNameLine1StartX, y: y - 2.5 },
+    end: { x: marginRight, y: y - 2.5 },
     thickness: 0.75,
     color: black,
   })
 
-  // Second full-width underline for long experiment names
   const line2Y = y - 24
   page.drawLine({
-    start: { x: marginLeft, y: line2Y - 2 },
-    end: { x: marginRight, y: line2Y - 2 },
+    start: { x: marginLeft, y: line2Y - 2.5 },
+    end: { x: marginRight, y: line2Y - 2.5 },
     thickness: 0.75,
     color: black,
   })
 
-  const expNameClean = safeWinAnsi(data.experimentName)
+  const expNameClean = cleanText(data.experimentName, isCustomUnicode)
   if (expNameClean) {
     const words = expNameClean.split(' ')
     let firstLine = ''
     let idx = 0
     while (idx < words.length) {
       const candidate = firstLine ? `${firstLine} ${words[idx]}` : words[idx]
-      if (timesBold.widthOfTextAtSize(candidate, fieldSize) <= expNameLine1Width - 8) {
+      if (bold.widthOfTextAtSize(candidate, fieldSize) <= expNameLine1Width - 8) {
         firstLine = candidate
         idx++
       } else {
@@ -376,21 +413,21 @@ async function drawSessionalReportPdf(
     }
     page.drawText(firstLine, {
       x: expNameLine1StartX + 5,
-      y: y + 1,
+      y: y + 0.5,
       size: fieldSize,
-      font: timesBold,
+      font: bold,
       color: black,
     })
 
     if (idx < words.length) {
       const remainder = words.slice(idx).join(' ')
-      const wrappedRest = wrapText(remainder, timesBold, fieldSize, contentWidth - 8)
+      const wrappedRest = wrapText(remainder, bold, fieldSize, contentWidth - 8, isCustomUnicode)
       if (wrappedRest[0]) {
         page.drawText(wrappedRest[0], {
           x: marginLeft + 4,
-          y: line2Y + 1,
+          y: line2Y + 0.5,
           size: fieldSize,
-          font: timesBold,
+          font: bold,
           color: black,
         })
       }
@@ -413,108 +450,114 @@ async function drawSessionalReportPdf(
   page.drawText('Remarks', {
     x: marginLeft + 8,
     y: remarksTopY - 17,
-    size: 13,
-    font: timesBoldItalic,
+    size: 11.5,
+    font: boldItalic,
     color: black,
   })
 
-  // 5. Bottom Metadata Block (Left: Dates | Right: Student Info)
-  const metaSize = 11.5
-  const rightColX = width / 2 + 12
-  const rightValX = rightColX + 68
+  // 5. Bottom Metadata Block — Strictly Aligned Columns (Same Label X, Colon X, Value X)
+  const metaSize = 10.2
+  const rightLabelX = width / 2 + 8
+  const rightColonX = rightLabelX + 66
+  const rightValX = rightColonX + 10
   const rightStartY = 216
   const rowGap = 24
 
   const rightRows: [string, string][] = [
-    ['Name', safeWinAnsi(data.studentName)],
-    ['Roll No.', safeWinAnsi(data.studentRoll)],
-    ['Group No.', safeWinAnsi(data.studentGroup)],
-    ['Year', safeWinAnsi(data.year)],
-    ['Semester', safeWinAnsi(data.term)],
+    ['Name', cleanText(data.studentName, isCustomUnicode)],
+    ['Roll No.', cleanText(data.studentRoll, isCustomUnicode)],
+    ['Group No.', cleanText(data.studentGroup, isCustomUnicode)],
+    ['Year', cleanText(data.year, isCustomUnicode)],
+    ['Semester', cleanText(data.term, isCustomUnicode)],
   ]
 
   rightRows.forEach(([label, val], i) => {
     const rowY = rightStartY - i * rowGap
     page.drawText(label, {
-      x: rightColX,
+      x: rightLabelX,
       y: rowY,
       size: metaSize,
-      font: times,
+      font: regular,
+      color: black,
+    })
+    page.drawText(':', {
+      x: rightColonX,
+      y: rowY,
+      size: metaSize,
+      font: regular,
       color: black,
     })
     if (val) {
-      page.drawText(`:  ${val}`, {
+      page.drawText(val, {
         x: rightValX,
         y: rowY,
         size: metaSize,
-        font: timesBold,
+        font: bold,
         color: black,
         maxWidth: marginRight - rightValX,
       })
     }
   })
 
-  // Bottom-left: Date of Performance & Date of Submission aligned with Year & Semester
-  const leftValX = marginLeft + 108
+  // Bottom-left: Date of Performance & Date of Submission strictly aligned with Year & Semester
+  const leftColonX = marginLeft + 114
+  const leftValX = leftColonX + 10
   const perfY = rightStartY - 3 * rowGap
   const subY = rightStartY - 4 * rowGap
-  const perfDate = formatDisplayDate(data.dateOfPerformance)
-  const subDate = formatDisplayDate(data.submissionDate)
+  const perfDate = formatDisplayDate(data.dateOfPerformance, isCustomUnicode)
+  const subDate = formatDisplayDate(data.submissionDate, isCustomUnicode)
 
-  page.drawText('Date of Performance', {
-    x: marginLeft,
-    y: perfY,
-    size: metaSize,
-    font: times,
-    color: black,
-  })
-  if (perfDate) {
-    page.drawText(`: ${perfDate}`, {
-      x: leftValX,
-      y: perfY,
+  const leftRows: [string, string, number][] = [
+    ['Date of Performance', perfDate, perfY],
+    ['Date of Submission', subDate, subY],
+  ]
+
+  for (const [label, val, rowY] of leftRows) {
+    page.drawText(label, {
+      x: marginLeft,
+      y: rowY,
       size: metaSize,
-      font: timesBold,
+      font: regular,
       color: black,
     })
-  }
-
-  page.drawText('Date of Submission', {
-    x: marginLeft,
-    y: subY,
-    size: metaSize,
-    font: times,
-    color: black,
-  })
-  if (subDate) {
-    page.drawText(`: ${subDate}`, {
-      x: leftValX,
-      y: subY,
+    page.drawText(':', {
+      x: leftColonX,
+      y: rowY,
       size: metaSize,
-      font: timesBold,
+      font: regular,
       color: black,
     })
+    if (val) {
+      page.drawText(val, {
+        x: leftValX,
+        y: rowY,
+        size: metaSize,
+        font: bold,
+        color: black,
+      })
+    }
   }
 }
 
-async function drawAssignmentCoverPdf(
+async function drawReportCoverPdf(
   pdfDoc: PDFDocument,
   page: PDFPage,
   data: TopsheetFormData,
+  fonts: EmbeddedSerifFonts,
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const times = await pdfDoc.embedFont(StandardFonts.TimesRoman)
-  const timesBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
+  const { regular, bold, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
-  const marginLeft = 68
-  const marginRight = width - 68
+  const marginLeft = 66
+  const marginRight = width - 66
   const contentWidth = marginRight - marginLeft
 
   // 1. Centered KUET Crest at Top
-  const crestW = 68
-  const crestH = 77
-  const crestY = height - 134
+  const crestW = 66
+  const crestH = 75
+  const crestY = height - 130
   if (kuetLogoBytes) {
     try {
       const crestImg = await pdfDoc.embedPng(kuetLogoBytes)
@@ -529,101 +572,106 @@ async function drawAssignmentCoverPdf(
     }
   }
 
-  // 2. Centered University Name
-  const uniSize = 23
+  // 2. Centered University Name (Classy DejaVu Serif)
+  const uniSize = 20.5
   const uniLine1 = 'Khulna University of'
   const uniLine2 = 'Engineering & Technology'
-  const u1W = timesBold.widthOfTextAtSize(uniLine1, uniSize)
-  const u2W = timesBold.widthOfTextAtSize(uniLine2, uniSize)
+  const u1W = regular.widthOfTextAtSize(uniLine1, uniSize)
+  const u2W = regular.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
     x: (width - u1W) / 2,
-    y: height - 172,
+    y: height - 168,
     size: uniSize,
-    font: timesBold,
+    font: regular,
     color: black,
   })
   page.drawText(uniLine2, {
     x: (width - u2W) / 2,
-    y: height - 202,
+    y: height - 198,
     size: uniSize,
-    font: timesBold,
+    font: regular,
     color: black,
   })
 
   // 3. Centered Department Subtitle
   const deptLabel = `Department: ${formatDepartmentHeading(data.departmentShort)}`
-  const deptLines = wrapText(deptLabel, times, 14.5, contentWidth)
-  let y = height - 242
+  const deptLines = wrapText(deptLabel, regular, 13, contentWidth, isCustomUnicode)
+  let y = height - 238
   for (const line of deptLines) {
-    const lw = times.widthOfTextAtSize(line, 14.5)
+    const lw = regular.widthOfTextAtSize(line, 13)
     page.drawText(line, {
       x: (width - lw) / 2,
       y,
-      size: 14.5,
-      font: times,
+      size: 13,
+      font: regular,
       color: black,
     })
-    y -= 20
+    y -= 19
   }
 
-  // 4. Left-aligned Course & Assignment Details
-  y -= 18
-  const detailSize = 13.5
-  const labelText = safeWinAnsi(data.documentLabel || 'Assignment No.')
+  // 4. Strictly Aligned Course & Report Details
+  y -= 20
+  const detailSize = 12
+  const detailColonX = marginLeft + 118
+  const detailValX = detailColonX + 10
   const detailRows: [string, string][] = [
-    ['Course Title:', safeWinAnsi(data.courseTitle)],
-    ['Course No.:', safeWinAnsi(data.courseNo)],
-    [labelText.endsWith(':') ? labelText : `${labelText}:`, safeWinAnsi(data.assignmentNo)],
-    ['Topic:', safeWinAnsi(data.topic)],
-    ['Submission Date:', formatDisplayDate(data.submissionDate)],
+    ['Course Title', cleanText(data.courseTitle, isCustomUnicode)],
+    ['Course No.', cleanText(data.courseNo, isCustomUnicode)],
+    ['Report No.', cleanText(data.reportNo, isCustomUnicode)],
+    ['Topic', cleanText(data.topic, isCustomUnicode)],
+    ['Submission Date', formatDisplayDate(data.submissionDate, isCustomUnicode)],
   ]
 
   for (const [label, value] of detailRows) {
-    const labelW = timesBold.widthOfTextAtSize(label, detailSize)
     page.drawText(label, {
       x: marginLeft,
       y,
       size: detailSize,
-      font: timesBold,
+      font: regular,
+      color: black,
+    })
+    page.drawText(':', {
+      x: detailColonX,
+      y,
+      size: detailSize,
+      font: regular,
       color: black,
     })
 
     if (value) {
-      const valX = marginLeft + labelW + 8
-      const availW = marginRight - valX
-      const wrapped = wrapText(value, times, detailSize, availW)
+      const availW = marginRight - detailValX
+      const wrapped = wrapText(value, regular, detailSize, availW, isCustomUnicode)
       if (wrapped.length > 0) {
         page.drawText(wrapped[0], {
-          x: valX,
+          x: detailValX,
           y,
           size: detailSize,
-          font: times,
+          font: regular,
           color: black,
         })
         for (let i = 1; i < Math.min(wrapped.length, 3); i++) {
-          y -= 18
+          y -= 17
           page.drawText(wrapped[i], {
-            x: marginLeft + 14,
+            x: detailValX,
             y,
             size: detailSize,
-            font: times,
+            font: regular,
             color: black,
           })
         }
       }
     }
-    y -= 28
+    y -= 27
   }
 
-  // 5. Two-Column Bordered Table: Submitted To | Submitted By (Guaranteed 1 Page!)
-  const tableTopY = Math.min(y - 14, 345)
+  // 5. Two-Column Bordered Table: Submitted To | Submitted By (Uniform Left Alignment!)
+  const tableTopY = Math.min(y - 12, 345)
   const tableBottomY = 78
   const tableHeight = tableTopY - tableBottomY
   const colW = contentWidth / 2
   const midX = marginLeft + colW
 
-  // Outer rectangle + vertical divider
   page.drawRectangle({
     x: marginLeft,
     y: tableBottomY,
@@ -641,60 +689,60 @@ async function drawAssignmentCoverPdf(
 
   const cellPad = 14
   const cellMaxW = colW - cellPad * 2
-  const cellHeadingSize = 14
-  const cellBodySize = 12.5
+  const cellHeadingSize = 12.5
+  const cellBodySize = 11
 
-  // Left Column: Submitted To
+  // Left Column: Submitted To (Uniform Left Alignment)
   let leftY = tableTopY - 24
   page.drawText('Submitted To:', {
     x: marginLeft + cellPad,
     y: leftY,
     size: cellHeadingSize,
-    font: timesBold,
+    font: bold,
     color: black,
   })
   leftY -= 24
 
   const drawTeacherBlock = (name: string, designation: string, deptShort: string) => {
-    const cleanName = safeWinAnsi(name)
+    const cleanName = cleanText(name, isCustomUnicode)
     if (!cleanName) return
-    for (const line of wrapText(cleanName, timesBold, cellBodySize, cellMaxW)) {
+    for (const line of wrapText(cleanName, bold, cellBodySize, cellMaxW, isCustomUnicode)) {
       page.drawText(line, {
         x: marginLeft + cellPad,
         y: leftY,
         size: cellBodySize,
-        font: timesBold,
+        font: bold,
         color: black,
       })
-      leftY -= 17
+      leftY -= 16
     }
-    const cleanDesig = safeWinAnsi(designation)
+    const cleanDesig = cleanText(designation, isCustomUnicode)
     if (cleanDesig) {
       page.drawText(cleanDesig, {
         x: marginLeft + cellPad,
         y: leftY,
         size: cellBodySize - 0.5,
-        font: times,
-        color: black,
-      })
-      leftY -= 16
-    }
-    const teacherDept = formatDepartmentHeading(deptShort)
-    for (const line of wrapText(teacherDept, times, cellBodySize - 1, cellMaxW)) {
-      page.drawText(line, {
-        x: marginLeft + cellPad,
-        y: leftY,
-        size: cellBodySize - 1,
-        font: times,
+        font: regular,
         color: black,
       })
       leftY -= 15.5
     }
+    const teacherDept = formatDepartmentHeading(deptShort)
+    for (const line of wrapText(teacherDept, regular, cellBodySize - 0.8, cellMaxW, isCustomUnicode)) {
+      page.drawText(line, {
+        x: marginLeft + cellPad,
+        y: leftY,
+        size: cellBodySize - 0.8,
+        font: regular,
+        color: black,
+      })
+      leftY -= 15
+    }
     page.drawText('KUET, Khulna', {
       x: marginLeft + cellPad,
       y: leftY,
-      size: cellBodySize - 1,
-      font: times,
+      size: cellBodySize - 0.8,
+      font: regular,
       color: black,
     })
     leftY -= 22
@@ -709,79 +757,90 @@ async function drawAssignmentCoverPdf(
     )
   }
 
-  // Right Column: Submitted By
+  // Right Column: Submitted By (Uniform Left Alignment for Name, Dept, Roll, Year, Term, Section/Group)
+  const rightX = midX + cellPad
+  const rightColonX = rightX + 58
+  const rightValX = rightColonX + 8
+  const rightValMaxW = midX + colW - cellPad - rightValX
   let rightY = tableTopY - 24
+
   page.drawText('Submitted By:', {
-    x: midX + cellPad,
+    x: rightX,
     y: rightY,
     size: cellHeadingSize,
-    font: timesBold,
+    font: bold,
     color: black,
   })
   rightY -= 24
 
-  const studentNameClean = safeWinAnsi(data.studentName)
-  if (studentNameClean) {
-    for (const line of wrapText(studentNameClean, timesBold, 13, cellMaxW)) {
-      const lw = timesBold.widthOfTextAtSize(line, 13)
-      page.drawText(line, {
-        x: midX + (colW - lw) / 2,
-        y: rightY,
-        size: 13,
-        font: timesBold,
-        color: black,
-      })
-      rightY -= 18
-    }
-  }
-
-  const studentDept = formatDepartmentHeading(data.departmentShort)
-  for (const line of wrapText(studentDept, times, 12, cellMaxW)) {
-    const lw = times.widthOfTextAtSize(line, 12)
-    page.drawText(line, {
-      x: midX + (colW - lw) / 2,
-      y: rightY,
-      size: 12,
-      font: times,
-      color: black,
-    })
-    rightY -= 16.5
-  }
-
-  rightY -= 6
-  const rollClean = safeWinAnsi(data.studentRoll)
-  const rollText = `Roll: ${rollClean || '________'}`
-  const rollW = timesBold.widthOfTextAtSize(rollText, 13)
-  page.drawText(rollText, {
-    x: midX + (colW - rollW) / 2,
-    y: rightY,
-    size: 13,
-    font: timesBold,
-    color: black,
-  })
-  rightY -= 22
-
-  const rightMetaRows: [string, string][] = [
-    ['Year:', safeWinAnsi(data.year)],
-    ['Term:', safeWinAnsi(data.term)],
+  const studentRows: [string, string, boolean][] = [
+    ['Name', cleanText(data.studentName, isCustomUnicode), true],
+    ['Roll', cleanText(data.studentRoll, isCustomUnicode), true],
+    ['Year', cleanText(data.year, isCustomUnicode), false],
+    ['Semester', cleanText(data.term, isCustomUnicode), false],
   ]
   if (data.studentSection.trim()) {
-    rightMetaRows.push(['Section:', safeWinAnsi(data.studentSection)])
+    studentRows.push(['Section', cleanText(data.studentSection, isCustomUnicode), false])
   }
   if (data.studentGroup.trim()) {
-    rightMetaRows.push(['Group:', safeWinAnsi(data.studentGroup)])
+    studentRows.push(['Group', cleanText(data.studentGroup, isCustomUnicode), false])
   }
 
-  for (const [label, val] of rightMetaRows) {
-    if (rightY < tableBottomY + 12) break
-    page.drawText(`${label} ${val}`, {
-      x: midX + cellPad,
+  for (const [label, val, isBoldVal] of studentRows) {
+    if (rightY < tableBottomY + 34) break
+    page.drawText(label, {
+      x: rightX,
       y: rightY,
-      size: 12.5,
-      font: times,
+      size: cellBodySize,
+      font: regular,
       color: black,
     })
-    rightY -= 19
+    page.drawText(':', {
+      x: rightColonX,
+      y: rightY,
+      size: cellBodySize,
+      font: regular,
+      color: black,
+    })
+    if (val) {
+      const valFont = isBoldVal ? bold : regular
+      const wrappedVal = wrapText(val, valFont, cellBodySize, rightValMaxW, isCustomUnicode)
+      if (wrappedVal.length > 0) {
+        page.drawText(wrappedVal[0], {
+          x: rightValX,
+          y: rightY,
+          size: cellBodySize,
+          font: valFont,
+          color: black,
+        })
+        for (let i = 1; i < Math.min(wrappedVal.length, 2); i++) {
+          rightY -= 15
+          page.drawText(wrappedVal[i], {
+            x: rightValX,
+            y: rightY,
+            size: cellBodySize,
+            font: valFont,
+            color: black,
+          })
+        }
+      }
+    }
+    rightY -= 20
+  }
+
+  // Department cleanly left-aligned right below student fields
+  rightY -= 2
+  const studentDept = formatDepartmentHeading(data.departmentShort)
+  for (const line of wrapText(studentDept, regular, cellBodySize - 0.8, cellMaxW, isCustomUnicode)) {
+    if (rightY < tableBottomY + 12) break
+    page.drawText(line, {
+      x: rightX,
+      y: rightY,
+      size: cellBodySize - 0.8,
+      font: regular,
+      color: black,
+    })
+    rightY -= 15
   }
 }
 
@@ -791,18 +850,21 @@ export async function generateTopsheetPdfBytes(data: TopsheetFormData): Promise<
   pdfDoc.setTitle(
     data.template === 'sessional'
       ? `KUET Sessional Report - ${dept.short}`
-      : `KUET Assignment Cover - ${dept.short}`,
+      : `KUET Report Cover - ${dept.short}`,
   )
   pdfDoc.setCreator('PrintKloud (printkloud.me)')
 
   // Standard A4 portrait in points (210mm x 297mm)
   const page = pdfDoc.addPage([595.28, 841.89])
-  const kuetLogoBytes = await fetchPublicAsset('/kuet-logo.png')
+  const [fonts, kuetLogoBytes] = await Promise.all([
+    embedClassySerifFonts(pdfDoc),
+    fetchPublicAsset('/kuet-logo.png'),
+  ])
 
   if (data.template === 'sessional') {
-    await drawSessionalReportPdf(pdfDoc, page, data, kuetLogoBytes)
+    await drawSessionalReportPdf(pdfDoc, page, data, fonts, kuetLogoBytes)
   } else {
-    await drawAssignmentCoverPdf(pdfDoc, page, data, kuetLogoBytes)
+    await drawReportCoverPdf(pdfDoc, page, data, fonts, kuetLogoBytes)
   }
 
   // Subtle 30% transparent PrintKloud logo at bottom-right corner
@@ -814,12 +876,12 @@ export async function generateTopsheetPdfBytes(data: TopsheetFormData): Promise<
 export async function generateTopsheetPdfFile(data: TopsheetFormData): Promise<File> {
   const bytes = await generateTopsheetPdfBytes(data)
   const deptShort = getDepartmentByShort(data.departmentShort).short
-  const courseSlug = safeWinAnsi(data.courseNo).replace(/[^A-Za-z0-9_-]+/g, '-')
+  const courseSlug = cleanText(data.courseNo, false).replace(/[^A-Za-z0-9_-]+/g, '-')
   const suffix = courseSlug ? `-${courseSlug}` : ''
   const filename =
     data.template === 'sessional'
-      ? `KUET-Sessional-Topsheet-${deptShort}${suffix}.pdf`
-      : `KUET-Assignment-Topsheet-${deptShort}${suffix}.pdf`
+      ? `KUET-Sessional-Report-${deptShort}${suffix}.pdf`
+      : `KUET-Report-Cover-${deptShort}${suffix}.pdf`
 
   return new File([bytes as BlobPart], filename, { type: 'application/pdf' })
 }

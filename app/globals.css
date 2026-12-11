@@ -2,6 +2,30 @@
 @import 'tw-animate-css';
 @import './shadcn-variants.css';
 
+@font-face {
+  font-family: 'DejaVu Serif';
+  src: url('/fonts/DejaVuSerif.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DejaVu Serif';
+  src: url('/fonts/DejaVuSerif-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DejaVu Serif';
+  src: url('/fonts/DejaVuSerif-BoldItalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
