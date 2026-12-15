@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import fontkit from '@pdf-lib/fontkit'
 import { formatDepartmentHeading, getDepartmentByShort } from '@/lib/kuet-departments'
 
-export type TopsheetTemplate = 'sessional' | 'report'
+export type TopsheetTemplate = 'sessional' | 'assignment'
 
 export interface TopsheetFormData {
   template: TopsheetTemplate
@@ -15,12 +15,12 @@ export interface TopsheetFormData {
   experimentNo: string
   experimentName: string
   dateOfPerformance: string
-  // Report Cover fields
-  reportNo: string
+  // Assignment Cover fields
+  assignmentNo: string
   topic: string
   // Dates
   submissionDate: string
-  // Submitted To (Report Cover)
+  // Submitted To (Assignment Cover)
   teacherName: string
   teacherDesignation: string
   teacherDepartmentShort: string
@@ -45,7 +45,7 @@ export const DEFAULT_TOPSHEET_DATA: TopsheetFormData = {
   experimentNo: '',
   experimentName: '',
   dateOfPerformance: '',
-  reportNo: '',
+  assignmentNo: '',
   topic: '',
   submissionDate: '',
   teacherName: '',
@@ -66,6 +66,7 @@ interface EmbeddedSerifFonts {
   regular: PDFFont
   bold: PDFFont
   boldItalic: PDFFont
+  universityTitle: PDFFont
   isCustomUnicode: boolean
 }
 
@@ -143,32 +144,49 @@ async function fetchPublicAsset(url: string): Promise<Uint8Array | null> {
 }
 
 async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerifFonts> {
-  try {
-    const [regularBytes, boldBytes, boldItalicBytes] = await Promise.all([
-      fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
-      fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
-      fetchPublicAsset('/fonts/DejaVuSerif-BoldItalic.ttf'),
-    ])
+  pdfDoc.registerFontkit(fontkit)
 
+  let regular: PDFFont
+  let bold: PDFFont
+  let boldItalic: PDFFont
+  let isCustomUnicode = false
+
+  const [regularBytes, boldBytes, boldItalicBytes, sketchBytes] = await Promise.all([
+    fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
+    fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
+    fetchPublicAsset('/fonts/DejaVuSerif-BoldItalic.ttf'),
+    fetchPublicAsset('/fonts/Sketch_Chalk.otf'),
+  ])
+
+  try {
     if (regularBytes && boldBytes && boldItalicBytes) {
-      pdfDoc.registerFontkit(fontkit)
-      const [regular, bold, boldItalic] = await Promise.all([
+      ;[regular, bold, boldItalic] = await Promise.all([
         pdfDoc.embedFont(regularBytes, { subset: true }),
         pdfDoc.embedFont(boldBytes, { subset: true }),
         pdfDoc.embedFont(boldItalicBytes, { subset: true }),
       ])
-      return { regular, bold, boldItalic, isCustomUnicode: true }
+      isCustomUnicode = true
+    } else {
+      throw new Error('DejaVu Serif bytes missing')
     }
   } catch {
-    // Graceful fallback to built-in serif fonts
+    ;[regular, bold, boldItalic] = await Promise.all([
+      pdfDoc.embedFont(StandardFonts.TimesRoman),
+      pdfDoc.embedFont(StandardFonts.TimesRomanBold),
+      pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
+    ])
   }
 
-  const [regular, bold, boldItalic] = await Promise.all([
-    pdfDoc.embedFont(StandardFonts.TimesRoman),
-    pdfDoc.embedFont(StandardFonts.TimesRomanBold),
-    pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
-  ])
-  return { regular, bold, boldItalic, isCustomUnicode: false }
+  let universityTitle = bold
+  if (sketchBytes) {
+    try {
+      universityTitle = await pdfDoc.embedFont(sketchBytes, { subset: true })
+    } catch {
+      universityTitle = bold
+    }
+  }
+
+  return { regular, bold, boldItalic, universityTitle, isCustomUnicode }
 }
 
 async function drawPrintKloudWatermark(pdfDoc: PDFDocument, page: PDFPage) {
@@ -206,7 +224,7 @@ async function drawSessionalReportPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, boldItalic, isCustomUnicode } = fonts
+  const { regular, bold, boldItalic, universityTitle, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -238,23 +256,23 @@ async function drawSessionalReportPdf(
   const titleAreaWidth = marginRight - titleAreaLeft - 8
   const uniLine1 = 'Khulna University of'
   const uniLine2 = 'Engineering & Technology'
-  const uniSize = 17.5
+  const uniSize = 20
 
-  const line1W = bold.widthOfTextAtSize(uniLine1, uniSize)
-  const line2W = bold.widthOfTextAtSize(uniLine2, uniSize)
+  const line1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
+  const line2W = universityTitle.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
     x: titleAreaLeft + (titleAreaWidth - line1W) / 2,
     y: headerTopY - 22,
     size: uniSize,
-    font: bold,
+    font: universityTitle,
     color: black,
   })
   page.drawText(uniLine2, {
     x: titleAreaLeft + (titleAreaWidth - line2W) / 2,
-    y: headerTopY - 46,
+    y: headerTopY - 47,
     size: uniSize,
-    font: bold,
+    font: universityTitle,
     color: black,
   })
 
@@ -539,7 +557,7 @@ async function drawSessionalReportPdf(
   }
 }
 
-async function drawReportCoverPdf(
+async function drawAssignmentCoverPdf(
   pdfDoc: PDFDocument,
   page: PDFPage,
   data: TopsheetFormData,
@@ -547,7 +565,7 @@ async function drawReportCoverPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 66
@@ -572,25 +590,25 @@ async function drawReportCoverPdf(
     }
   }
 
-  // 2. Centered University Name (Classy DejaVu Serif)
-  const uniSize = 20.5
+  // 2. Centered University Name (Sketch Chalk font)
+  const uniSize = 24
   const uniLine1 = 'Khulna University of'
   const uniLine2 = 'Engineering & Technology'
-  const u1W = regular.widthOfTextAtSize(uniLine1, uniSize)
-  const u2W = regular.widthOfTextAtSize(uniLine2, uniSize)
+  const u1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
+  const u2W = universityTitle.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
     x: (width - u1W) / 2,
     y: height - 168,
     size: uniSize,
-    font: regular,
+    font: universityTitle,
     color: black,
   })
   page.drawText(uniLine2, {
     x: (width - u2W) / 2,
-    y: height - 198,
+    y: height - 199,
     size: uniSize,
-    font: regular,
+    font: universityTitle,
     color: black,
   })
 
@@ -610,7 +628,7 @@ async function drawReportCoverPdf(
     y -= 19
   }
 
-  // 4. Strictly Aligned Course & Report Details
+  // 4. Strictly Aligned Course & Assignment Details
   y -= 20
   const detailSize = 12
   const detailColonX = marginLeft + 118
@@ -618,7 +636,7 @@ async function drawReportCoverPdf(
   const detailRows: [string, string][] = [
     ['Course Title', cleanText(data.courseTitle, isCustomUnicode)],
     ['Course No.', cleanText(data.courseNo, isCustomUnicode)],
-    ['Report No.', cleanText(data.reportNo, isCustomUnicode)],
+    ['Assignment No.', cleanText(data.assignmentNo, isCustomUnicode)],
     ['Topic', cleanText(data.topic, isCustomUnicode)],
     ['Submission Date', formatDisplayDate(data.submissionDate, isCustomUnicode)],
   ]
@@ -850,7 +868,7 @@ export async function generateTopsheetPdfBytes(data: TopsheetFormData): Promise<
   pdfDoc.setTitle(
     data.template === 'sessional'
       ? `KUET Sessional Report - ${dept.short}`
-      : `KUET Report Cover - ${dept.short}`,
+      : `KUET Assignment Cover - ${dept.short}`,
   )
   pdfDoc.setCreator('PrintKloud (printkloud.me)')
 
@@ -864,7 +882,7 @@ export async function generateTopsheetPdfBytes(data: TopsheetFormData): Promise<
   if (data.template === 'sessional') {
     await drawSessionalReportPdf(pdfDoc, page, data, fonts, kuetLogoBytes)
   } else {
-    await drawReportCoverPdf(pdfDoc, page, data, fonts, kuetLogoBytes)
+    await drawAssignmentCoverPdf(pdfDoc, page, data, fonts, kuetLogoBytes)
   }
 
   // Subtle 30% transparent PrintKloud logo at bottom-right corner
@@ -881,7 +899,7 @@ export async function generateTopsheetPdfFile(data: TopsheetFormData): Promise<F
   const filename =
     data.template === 'sessional'
       ? `KUET-Sessional-Report-${deptShort}${suffix}.pdf`
-      : `KUET-Report-Cover-${deptShort}${suffix}.pdf`
+      : `KUET-Assignment-Cover-${deptShort}${suffix}.pdf`
 
   return new File([bytes as BlobPart], filename, { type: 'application/pdf' })
 }
