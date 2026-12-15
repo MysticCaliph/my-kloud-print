@@ -613,7 +613,7 @@ async function drawAssignmentCoverPdf(
   })
 
   // 3. Centered Department Subtitle
-  const deptLabel = `Department: ${formatDepartmentHeading(data.departmentShort)}`
+  const deptLabel = formatDepartmentHeading(data.departmentShort)
   const deptLines = wrapText(deptLabel, regular, 13, contentWidth, isCustomUnicode)
   let y = height - 238
   for (const line of deptLines) {

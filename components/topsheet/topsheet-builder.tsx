@@ -184,7 +184,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
 
             {/* Department Subtitle */}
             <p className="mt-3 text-center text-[10px] leading-snug sm:text-[11.5px]">
-              Department: {deptHeading}
+              {deptHeading}
             </p>
 
             {/* Strictly Aligned Course & Assignment Details */}
