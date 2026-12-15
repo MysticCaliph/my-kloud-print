@@ -34,6 +34,12 @@ function parsePositiveInteger(value: FormDataEntryValue | null) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 
+function parseNonNegativeInteger(value: FormDataEntryValue | null) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
+}
+
 function escapeMarkdown(value: string) {
   return value.replace(/([_*`\[\]])/g, '\\$1')
 }
@@ -370,7 +376,12 @@ export async function POST(request: Request) {
 
   const totalPages = parsePositiveInteger(form.get('totalPages'))
   const copies = parsePositiveInteger(form.get('copies'))
-  const submittedTotalCostPoisha = parsePositiveInteger(form.get('totalCostPoisha'))
+  const submittedTotalCostPoisha = parseNonNegativeInteger(form.get('totalCostPoisha'))
+  const rawPromoCodeValue = form.get('promoCode')
+  const requestedPromoCode =
+    typeof rawPromoCodeValue === 'string' && rawPromoCodeValue.trim()
+      ? rawPromoCodeValue.trim().toUpperCase()
+      : null
 
   if (!totalPages || totalPages > MAX_PAGES) {
     return jsonError(`Total pages must be between 1 and ${MAX_PAGES}.`, 400)
@@ -378,8 +389,8 @@ export async function POST(request: Request) {
   if (!copies || copies > MAX_COPIES) {
     return jsonError(`Copies must be between 1 and ${MAX_COPIES}.`, 400)
   }
-  if (!submittedTotalCostPoisha) {
-    return jsonError('Total cost must be a positive amount in poisha.', 400)
+  if (submittedTotalCostPoisha === null) {
+    return jsonError('Total cost must be a valid non-negative amount in poisha.', 400)
   }
 
   let originalFilename = 'document.pdf'
@@ -502,40 +513,84 @@ export async function POST(request: Request) {
     }
   }
 
+  // Validate promo / redeem code authoritatively on the server
+  let appliedPromo: { id: string; code: string; discountPercent: number } | null = null
+  if (requestedPromoCode) {
+    const { data: promoRow, error: promoLookupErr } = await supabaseAdmin
+      .from('promo_codes')
+      .select('id, code, discount_percent, max_uses_per_user, is_active')
+      .eq('code', requestedPromoCode)
+      .maybeSingle()
+
+    if (promoLookupErr) {
+      console.error('Promo code lookup during submit failed:', promoLookupErr)
+      return jsonError('Could not verify redeem code. Please try again.', 500)
+    }
+    if (!promoRow || !promoRow.is_active) {
+      return jsonError('This redeem code is invalid or no longer active.', 400)
+    }
+    if (promoRow.max_uses_per_user !== null) {
+      const { count: usedCount, error: countErr } = await supabaseAdmin
+        .from('promo_code_redemptions')
+        .select('id', { count: 'exact', head: true })
+        .eq('promo_code_id', promoRow.id)
+        .eq('user_id', user.id)
+
+      if (countErr) {
+        console.error('Promo usage count check failed:', countErr)
+        return jsonError('Could not verify redeem code usage limit.', 500)
+      }
+      if ((usedCount ?? 0) >= promoRow.max_uses_per_user) {
+        return jsonError(
+          `You have already reached the per-account usage limit (${promoRow.max_uses_per_user}) for "${promoRow.code}".`,
+          400,
+        )
+      }
+    }
+    appliedPromo = {
+      id: promoRow.id,
+      code: promoRow.code,
+      discountPercent: promoRow.discount_percent,
+    }
+  }
+
   const price = calculatePrice(selectedPagesCount, {
     color: 'bw',
     paperSize: paperSizeValue,
     side: printSide === 'DUPLEX' ? 'duplex' : 'single',
     copies,
     deliveryOption,
+    discountPercent: appliedPromo?.discountPercent ?? 0,
   })
   const totalCostPoisha = price.grandTotalPoisha
   if (submittedTotalCostPoisha !== totalCostPoisha) {
     return jsonError(
-      'Submitted total cost does not match the page count, paper size, print side, and delivery option.',
+      'Submitted total cost does not match the page count, paper size, print side, delivery option, and promo code.',
       400,
     )
   }
 
-  // Deduct from wallet atomically
-  let isSuccess: unknown
-  let rpcErr: { message: string } | null = null
-  try {
-    const result = await supabaseAdmin.rpc('atomic_deduct_print_cost', {
-      p_user_id: user.id,
-      p_amount_poisha: totalCostPoisha,
-    })
-    isSuccess = result.data
-    rpcErr = result.error
-  } catch (error) {
-    rpcErr = error instanceof Error ? { message: error.message } : { message: String(error) }
-  }
+  // Deduct from wallet atomically when totalCostPoisha > 0
+  if (totalCostPoisha > 0) {
+    let isSuccess: unknown
+    let rpcErr: { message: string } | null = null
+    try {
+      const result = await supabaseAdmin.rpc('atomic_deduct_print_cost', {
+        p_user_id: user.id,
+        p_amount_poisha: totalCostPoisha,
+      })
+      isSuccess = result.data
+      rpcErr = result.error
+    } catch (error) {
+      rpcErr = error instanceof Error ? { message: error.message } : { message: String(error) }
+    }
 
-  if (rpcErr || !isSuccess) {
-    return NextResponse.json(
-      { error: rpcErr?.message || 'Insufficient wallet balance or wallet not found.' },
-      { status: 400 },
-    )
+    if (rpcErr || !isSuccess) {
+      return NextResponse.json(
+        { error: rpcErr?.message || 'Insufficient wallet balance or wallet not found.' },
+        { status: 400 },
+      )
+    }
   }
 
   const token = makeOrderToken()
@@ -564,6 +619,9 @@ export async function POST(request: Request) {
         upload_method: uploadMethod,
         copies,
         total_cost_poisha: totalCostPoisha,
+        promo_code: appliedPromo?.code ?? null,
+        discount_percent: appliedPromo?.discountPercent ?? 0,
+        discount_poisha: price.discountPoisha,
         original_filename: originalFilename,
         telegram_file_id: null,
         file_storage_path: uploadedStoragePath,
@@ -574,6 +632,20 @@ export async function POST(request: Request) {
 
     if (insertError) throw insertError
     if (!job) throw new Error('Print job insert returned no record.')
+
+    if (appliedPromo) {
+      const { error: redemptionError } = await supabaseAdmin
+        .from('promo_code_redemptions')
+        .insert({
+          promo_code_id: appliedPromo.id,
+          user_id: user.id,
+          print_job_id: job.id,
+          discount_poisha: price.discountPoisha,
+        })
+      if (redemptionError) {
+        console.error('Failed to record promo code redemption:', redemptionError)
+      }
+    }
 
     const { error: tokenInsertError } = await supabaseAdmin
       .from('print_tokens')
@@ -675,13 +747,15 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error(`Order creation failed for ${token}:`, error)
     // Refund wallet deduction on failure
-    try {
-      await supabaseAdmin.rpc('atomic_wallet_topup', {
-        p_user_id: user.id,
-        p_amount_poisha: totalCostPoisha,
-      })
-    } catch {
-      // Ignore refund error on cleanup attempt
+    if (totalCostPoisha > 0) {
+      try {
+        await supabaseAdmin.rpc('atomic_wallet_topup', {
+          p_user_id: user.id,
+          p_amount_poisha: totalCostPoisha,
+        })
+      } catch {
+        // Ignore refund error on cleanup attempt
+      }
     }
     return jsonError('Could not finalize the order. Your wallet balance has been refunded.', 500)
   }

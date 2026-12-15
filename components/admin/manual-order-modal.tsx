@@ -404,8 +404,8 @@ export function ManualOrderModal({
                 }
                 className="h-10 rounded-lg border border-white/[0.12] bg-[#0b111b] px-3 text-sm text-slate-100 outline-none focus:border-teal-300/50"
               >
-                <option value="A4">A4 (৳1.75 Single / ৳3.00 Duplex)</option>
-                <option value="LEGAL">Legal (৳2.25 Single / ৳4.00 Duplex)</option>
+                <option value="A4">A4 (৳1.75 Single / ৳2.00 Duplex)</option>
+                <option value="LEGAL">Legal (৳3.00 Single / ৳3.50 Duplex)</option>
               </select>
             </label>
 

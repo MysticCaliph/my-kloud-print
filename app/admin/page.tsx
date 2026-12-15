@@ -16,6 +16,7 @@ import {
   Plus,
   Printer,
   Search,
+  Tag,
   Truck,
   UserRound,
 } from 'lucide-react'
@@ -43,6 +44,8 @@ interface PrintOrder {
   uploadMethod: UploadMethod
   copies: number
   total: number
+  promoCode: string | null
+  discountPercent: number
   status: OrderStatus
   placedAt: string
 }
@@ -235,6 +238,8 @@ export default function AdminPage() {
             uploadMethod: (job.upload_method?.toUpperCase() || 'DIRECT') as UploadMethod,
             copies: job.copies,
             total: Number(job.total_cost_poisha) / 100,
+            promoCode: job.promo_code ?? null,
+            discountPercent: Number(job.discount_percent ?? 0),
             status: normalizeStatus(job.status),
             placedAt: job.created_at,
           }
@@ -364,6 +369,13 @@ export default function AdminPage() {
               className="inline-flex h-10 items-center rounded-lg border border-teal-300/20 bg-teal-300/10 px-3.5 text-sm font-medium text-teal-100 transition-colors hover:bg-teal-300/15"
             >
               Manage User Credits
+            </Link>
+            <Link
+              href="/admin/promo-codes"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3.5 text-sm font-medium text-emerald-100 transition-colors hover:bg-emerald-300/15"
+            >
+              <Tag className="size-4" aria-hidden="true" />
+              Promo Codes
             </Link>
             <button
               type="button"
@@ -623,6 +635,11 @@ export default function AdminPage() {
                         <span className="font-mono text-sm font-semibold tabular-nums text-slate-100">
                           {formatBDT(order.total)}
                         </span>
+                        {order.promoCode && (
+                          <span className="mt-1 block w-fit rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                            {order.promoCode} (-{order.discountPercent}%)
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 align-middle">
                         <StatusBadge status={order.status} />

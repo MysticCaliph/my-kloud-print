@@ -144,13 +144,13 @@ export function PrintOptionsPanel({ options, onChange }: PrintOptionsPanelProps)
             {
               value: 'A4',
               label: 'A4 Paper',
-              description: 'Single ৳1.75 / Duplex ৳3.00',
+              description: 'Single ৳1.75 / Duplex ৳2.00',
               visual: <PaperIcon size="A4" />,
             },
             {
               value: 'Legal',
               label: 'Legal Paper',
-              description: 'Single ৳2.25 / Duplex ৳4.00',
+              description: 'Single ৳3.00 / Duplex ৳3.50',
               visual: <PaperIcon size="Legal" />,
             },
           ]}

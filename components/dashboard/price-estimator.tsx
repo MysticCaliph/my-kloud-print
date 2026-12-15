@@ -1,4 +1,4 @@
-import { Calculator, Truck } from 'lucide-react'
+import { Calculator, Tag, Truck } from 'lucide-react'
 import { formatBDT, type PrintOptions, type calculatePrice } from '@/lib/print'
 
 interface PriceEstimatorProps {
@@ -7,6 +7,7 @@ interface PriceEstimatorProps {
   price: ReturnType<typeof calculatePrice>
   deliveryOption?: string
   deliveryAddress?: string
+  appliedPromoCode?: string | null
 }
 
 function Row({
@@ -14,30 +15,37 @@ function Row({
   value,
   muted,
   highlight,
+  discount,
 }: {
   label: string
   value: string
   muted?: boolean
   highlight?: boolean
+  discount?: boolean
 }) {
   return (
     <div className="flex items-center justify-between gap-4 text-sm">
       <dt
         className={
-          highlight
-            ? 'font-medium text-amber-300'
-            : muted
-              ? 'text-muted-foreground'
-              : 'font-medium text-foreground'
+          discount
+            ? 'flex items-center gap-1.5 font-medium text-emerald-400'
+            : highlight
+              ? 'font-medium text-amber-300'
+              : muted
+                ? 'text-muted-foreground'
+                : 'font-medium text-foreground'
         }
       >
+        {discount && <Tag className="size-3.5 shrink-0" aria-hidden="true" />}
         {label}
       </dt>
       <dd
         className={
-          highlight
-            ? 'font-mono font-semibold tabular-nums text-amber-300'
-            : 'font-mono tabular-nums'
+          discount
+            ? 'font-mono font-semibold tabular-nums text-emerald-400'
+            : highlight
+              ? 'font-mono font-semibold tabular-nums text-amber-300'
+              : 'font-mono tabular-nums'
         }
       >
         {value}
@@ -51,10 +59,11 @@ export function PriceEstimator({
   options,
   price,
   deliveryAddress,
+  appliedPromoCode,
 }: PriceEstimatorProps) {
   const isDuplex = options.side === 'duplex'
-  const isA4 = options.paperSize === 'A4'
   const hasDeliveryFee = price.deliveryFeePoisha > 0
+  const hasDiscount = price.discountPoisha > 0
 
   return (
     <section aria-labelledby="estimate-heading" className="flex flex-col gap-4">
@@ -90,7 +99,7 @@ export function PriceEstimator({
           label={`Rate (${options.paperSize} ${isDuplex ? 'Duplex' : 'Single'})`}
           value={
             isDuplex
-              ? `${formatBDT(isA4 ? 3.0 : 4.0)}/sheet`
+              ? `${formatBDT(price.duplexSheetRate)}/sheet`
               : `${formatBDT(price.rate)}/page`
           }
           muted
@@ -105,6 +114,19 @@ export function PriceEstimator({
         <div className="my-0.5 border-t border-border/60" />
 
         <Row label="Printing Cost" value={formatBDT(price.printCost)} />
+
+        {hasDiscount && (
+          <Row
+            label={
+              appliedPromoCode
+                ? `Promo (${appliedPromoCode} · ${price.discountPercent}% off)`
+                : `Promo (${price.discountPercent}% off)`
+            }
+            value={`- ${formatBDT(price.discount)}`}
+            discount
+          />
+        )}
+
         <Row
           label={
             hasDeliveryFee
@@ -136,6 +158,7 @@ export function PriceEstimator({
       <p className="text-xs text-muted-foreground">
         {options.paperSize} · {isDuplex ? 'Duplex (double-sided)' : 'Single-sided'} ·{' '}
         {price.sheets} {price.sheets === 1 ? 'sheet' : 'sheets'} of paper
+        {hasDiscount ? ` · Saved ${formatBDT(price.discount)}` : ''}
         {hasDeliveryFee ? ` · Includes ${formatBDT(price.deliveryFee)} delivery fee` : ''}
       </p>
     </section>

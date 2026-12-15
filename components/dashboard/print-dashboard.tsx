@@ -10,10 +10,13 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileUp,
+  Loader2,
   MapPin,
   MessageCircle,
   Send,
   StickyNote,
+  Tag,
+  X,
 } from 'lucide-react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import {
@@ -186,6 +189,15 @@ export function PrintDashboard() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
   const [topsheetNotice, setTopsheetNotice] = useState<string | null>(null)
+  const [promoInput, setPromoInput] = useState('')
+  const [isValidatingPromo, setIsValidatingPromo] = useState(false)
+  const [promoError, setPromoError] = useState<string | null>(null)
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string
+    discountPercent: number
+    maxUsesPerUser: number | null
+    remainingUses: number | null
+  } | null>(null)
 
   useEffect(() => {
     const pending = consumePendingTopsheetPdf()
@@ -227,7 +239,49 @@ export function PrintDashboard() {
   const price = calculatePrice(effectivePageCount, {
     ...options,
     deliveryOption,
+    discountPercent: appliedPromo?.discountPercent ?? 0,
   })
+
+  async function handleApplyPromoCode() {
+    const code = promoInput.trim().toUpperCase()
+    if (!code) {
+      setPromoError('Enter a redeem code first.')
+      return
+    }
+    setPromoError(null)
+    setIsValidatingPromo(true)
+    try {
+      const response = await fetch('/api/promo/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+      const result = (await response.json()) as {
+        valid?: boolean
+        code?: string
+        discountPercent?: number
+        maxUsesPerUser?: number | null
+        remainingUses?: number | null
+        error?: string
+      }
+      if (!response.ok || !result.valid || !result.code || !result.discountPercent) {
+        setAppliedPromo(null)
+        setPromoError(result.error ?? 'Invalid redeem code.')
+        return
+      }
+      setAppliedPromo({
+        code: result.code,
+        discountPercent: result.discountPercent,
+        maxUsesPerUser: result.maxUsesPerUser ?? null,
+        remainingUses: result.remainingUses ?? null,
+      })
+      setPromoInput(result.code)
+    } catch {
+      setPromoError('Could not check redeem code right now. Please try again.')
+    } finally {
+      setIsValidatingPromo(false)
+    }
+  }
 
   const hasJob =
     uploadMethod === 'DIRECT'
@@ -299,6 +353,9 @@ export function PrintDashboard() {
       }
       if (printingNotes.trim()) {
         formData.append('deliveryNotes', printingNotes.trim())
+      }
+      if (appliedPromo) {
+        formData.append('promoCode', appliedPromo.code)
       }
 
       if (uploadMethod === 'DIRECT' && file) {
@@ -395,6 +452,9 @@ export function PrintDashboard() {
       setDeliveryOption('')
       setCustomDeliveryAddress('')
       setPrintingNotes('')
+      setAppliedPromo(null)
+      setPromoInput('')
+      setPromoError(null)
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : 'Order submission failed.')
     } finally {
@@ -843,13 +903,97 @@ export function PrintDashboard() {
           </div>
 
           <aside className="lg:sticky lg:top-24 lg:self-start">
-            <div className="flex flex-col gap-6 rounded-xl border border-border bg-card p-5 sm:p-6">
+            <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 sm:p-6">
+              {/* Redeem / Promo Code Box */}
+              <div className="flex flex-col gap-2">
+                <label
+                  htmlFor="promo-code-input"
+                  className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-foreground uppercase"
+                >
+                  <Tag className="size-3.5 text-primary" aria-hidden="true" />
+                  Redeem / Promo Code
+                </label>
+                {appliedPromo ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs font-semibold text-emerald-300">
+                        {appliedPromo.code} · {appliedPromo.discountPercent}% OFF
+                      </p>
+                      <p className="text-[11px] text-emerald-300/75">
+                        {appliedPromo.maxUsesPerUser === null
+                          ? 'Unlimited uses per account'
+                          : appliedPromo.remainingUses !== null
+                            ? `${appliedPromo.remainingUses} ${
+                                appliedPromo.remainingUses === 1 ? 'use' : 'uses'
+                              } left on your account`
+                            : `Limit: ${appliedPromo.maxUsesPerUser} per account`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedPromo(null)
+                        setPromoInput('')
+                        setPromoError(null)
+                      }}
+                      aria-label="Remove redeem code"
+                      className="rounded-md p-1 text-emerald-300/80 transition-colors hover:bg-emerald-500/20 hover:text-emerald-200"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      id="promo-code-input"
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => {
+                        setPromoInput(e.target.value.toUpperCase())
+                        if (promoError) setPromoError(null)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          void handleApplyPromoCode()
+                        }
+                      }}
+                      placeholder="Enter code (e.g. KUET20)"
+                      maxLength={32}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/70 px-3 font-mono text-xs uppercase text-foreground placeholder:normal-case placeholder:text-muted-foreground/60 outline-none focus:border-primary"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isValidatingPromo || !promoInput.trim()}
+                      onClick={() => void handleApplyPromoCode()}
+                      className="h-9 shrink-0 px-3 text-xs font-semibold"
+                    >
+                      {isValidatingPromo ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        'Apply'
+                      )}
+                    </Button>
+                  </div>
+                )}
+                {promoError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {promoError}
+                  </p>
+                )}
+              </div>
+
+              <div className="border-t border-border/70" />
+
               <PriceEstimator
                 selectedPages={effectivePageCount}
                 options={options}
                 price={price}
                 deliveryOption={deliveryOption}
                 deliveryAddress={isCustomPlace ? customDeliveryAddress : ''}
+                appliedPromoCode={appliedPromo?.code ?? null}
               />
               {account ? (
                 <div className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2.5 text-sm">

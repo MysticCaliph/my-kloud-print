@@ -19,17 +19,17 @@ export const DELIVERY_FEE_POISHA = {
 
 // 1 TK = 100 Poisha
 // A4 Single: 1.75 TK (175 poisha/page)
-// A4 Duplex: 3.00 TK/sheet (300 poisha per 2 pages; odd page: 175 poisha)
-// Legal Single: 2.25 TK (225 poisha/page)
-// Legal Duplex: 4.00 TK/sheet (400 poisha per 2 pages; odd page: 225 poisha)
+// A4 Duplex: 2.00 TK/sheet (200 poisha per 2 pages; odd page: 175 poisha)
+// Legal Single: 3.00 TK (300 poisha/page)
+// Legal Duplex: 3.50 TK/sheet (350 poisha per 2 pages; odd page: 300 poisha)
 export const PRINT_RATES_POISHA = {
   A4: {
     singlePagePoisha: 175,
-    duplexSheetPoisha: 300,
+    duplexSheetPoisha: 200,
   },
   Legal: {
-    singlePagePoisha: 225,
-    duplexSheetPoisha: 400,
+    singlePagePoisha: 300,
+    duplexSheetPoisha: 350,
   },
 } as const
 
@@ -122,9 +122,9 @@ export function pagesToRange(pages: number[]) {
 /**
  * Calculates print cost in poisha based on:
  * - A4 Single: 175 poisha (1.75 TK)
- * - A4 Duplex: 300 poisha per full 2-page sheet + 175 poisha for an odd page
- * - Legal Single: 225 poisha (2.25 TK)
- * - Legal Duplex: 400 poisha per full 2-page sheet + 225 poisha for an odd page
+ * - A4 Duplex: 200 poisha per full 2-page sheet + 175 poisha for an odd page
+ * - Legal Single: 300 poisha (3.00 TK)
+ * - Legal Duplex: 350 poisha per full 2-page sheet + 300 poisha for an odd page
  */
 export function calculatePrintCostPoisha(
   selectedPages: number,
@@ -163,6 +163,7 @@ export function calculatePrice(
     side: 'single' | 'duplex' | 'SINGLE' | 'DUPLEX'
     copies: number
     deliveryOption?: string | null
+    discountPercent?: number
   },
 ) {
   const isA4 = options.paperSize === 'A4'
@@ -181,13 +182,23 @@ export function calculatePrice(
     options.copies,
   )
 
+  const clampedDiscountPercent = Math.min(
+    100,
+    Math.max(0, Math.floor(Number(options.discountPercent) || 0)),
+  )
+  const discountPoisha = Math.min(
+    printCostPoisha,
+    Math.round((printCostPoisha * clampedDiscountPercent) / 100),
+  )
+  const discountedPrintCostPoisha = Math.max(0, printCostPoisha - discountPoisha)
+
   const deliveryFeePoisha = calculateDeliveryFeePoisha(
     selectedPages,
     options.copies,
     options.deliveryOption,
   )
 
-  const grandTotalPoisha = printCostPoisha + deliveryFeePoisha
+  const grandTotalPoisha = discountedPrintCostPoisha + deliveryFeePoisha
   const sheetsPerCopy = isDuplex ? Math.ceil(selectedPages / 2) : selectedPages
   const totalSheets = sheetsPerCopy * options.copies
   const totalPrintedPages = Math.max(0, selectedPages * options.copies)
@@ -199,6 +210,11 @@ export function calculatePrice(
     duplexSheetRate: duplexSheetRatePoisha / 100,
     printCostPoisha,
     printCost: printCostPoisha / 100,
+    discountPercent: clampedDiscountPercent,
+    discountPoisha,
+    discount: discountPoisha / 100,
+    discountedPrintCostPoisha,
+    discountedPrintCost: discountedPrintCostPoisha / 100,
     deliveryFeePoisha,
     deliveryFee: deliveryFeePoisha / 100,
     grandTotalPoisha,

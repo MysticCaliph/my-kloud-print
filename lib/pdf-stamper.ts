@@ -19,6 +19,9 @@ export interface OfficialReceiptData {
   copies: number
   total_price?: number
   total_cost_poisha?: number | bigint
+  promo_code?: string | null
+  discount_percent?: number
+  discount_poisha?: number | bigint
   delivery_option?: string | null
   delivery_address?: string | null
   delivery_notes?: string | null
@@ -310,14 +313,19 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
       ? calculateDeliveryFeePoisha(totalPagesVal, copiesVal, data.delivery_option)
       : Math.max(0, totalPoisha - computedPrintPoisha)
 
+  const discountPoisha = Math.max(0, Number(data.discount_poisha ?? 0))
   const effectiveDeliveryPoisha =
     computedDeliveryPoisha > 0
       ? computedDeliveryPoisha
-      : Math.max(0, totalPoisha - computedPrintPoisha)
+      : Math.max(0, totalPoisha + discountPoisha - computedPrintPoisha)
 
-  const effectiveOrderAmountPoisha = Math.max(0, totalPoisha - effectiveDeliveryPoisha)
+  const effectiveOrderAmountPoisha = Math.max(
+    0,
+    totalPoisha + discountPoisha - effectiveDeliveryPoisha,
+  )
 
   const orderAmountTk = (effectiveOrderAmountPoisha / 100).toFixed(2)
+  const discountTk = (discountPoisha / 100).toFixed(2)
   const deliveryFeeTk = (effectiveDeliveryPoisha / 100).toFixed(2)
   const totalTk = (totalPoisha / 100).toFixed(2)
 
@@ -415,12 +423,19 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
   drawSection('Order Information', orderRows)
 
   // Section 3: Payment Information
-  drawSection('Payment Information', [
+  const paymentRows: [string, string][] = [
     ['PrintKloud Contact', '01518962340'],
     ['Order Date', formattedOrderDate],
     ['Order Amount', `BDT ${orderAmountTk}`],
-    ['Delivery / Service Fee', `BDT ${deliveryFeeTk}`],
-  ])
+  ]
+  if (discountPoisha > 0) {
+    const promoLabel = data.promo_code
+      ? `Promo (${data.promo_code} -${data.discount_percent ?? 0}%)`
+      : `Promo Discount`
+    paymentRows.push([promoLabel, `-BDT ${discountTk}`])
+  }
+  paymentRows.push(['Delivery / Service Fee', `BDT ${deliveryFeeTk}`])
+  drawSection('Payment Information', paymentRows)
 
   // Section 4: Total Row (Between dashed lines)
   drawDashedHLine(cursorY, 1.0)
