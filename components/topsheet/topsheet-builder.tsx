@@ -80,7 +80,14 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   Khulna University of
                 </p>
                 <p className="text-[15px] tracking-tight sm:text-[18px]">
-                  Engineering &amp; Technology
+                  Engineering{' '}
+                  <span
+                    className="font-bold"
+                    style={{ fontFamily: '"Times New Roman", Times, serif' }}
+                  >
+                    &amp;
+                  </span>{' '}
+                  Technology
                 </p>
               </div>
             </div>
@@ -179,7 +186,16 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
               style={{ fontFamily: '"Sketch Chalk", "DejaVu Serif", serif' }}
             >
               <p className="text-[18px] sm:text-[21px]">Khulna University of</p>
-              <p className="text-[18px] sm:text-[21px]">Engineering &amp; Technology</p>
+              <p className="text-[18px] sm:text-[21px]">
+                Engineering{' '}
+                <span
+                  className="font-bold"
+                  style={{ fontFamily: '"Times New Roman", Times, serif' }}
+                >
+                  &amp;
+                </span>{' '}
+                Technology
+              </p>
             </div>
 
             {/* Department Subtitle */}

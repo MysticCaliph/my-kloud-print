@@ -67,6 +67,7 @@ interface EmbeddedSerifFonts {
   bold: PDFFont
   boldItalic: PDFFont
   universityTitle: PDFFont
+  timesAmpersand: PDFFont
   isCustomUnicode: boolean
 }
 
@@ -186,7 +187,32 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
     }
   }
 
-  return { regular, bold, boldItalic, universityTitle, isCustomUnicode }
+  const timesAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
+
+  return { regular, bold, boldItalic, universityTitle, timesAmpersand, isCustomUnicode }
+}
+
+function drawEngineeringAndTechnologyLine(
+  page: PDFPage,
+  centerX: number,
+  y: number,
+  size: number,
+  titleFont: PDFFont,
+  ampFont: PDFFont,
+  color: ReturnType<typeof rgb>,
+) {
+  const part1 = 'Engineering '
+  const amp = '&'
+  const part2 = ' Technology'
+  const ampSize = size * 0.92
+  const w1 = titleFont.widthOfTextAtSize(part1, size)
+  const wAmp = ampFont.widthOfTextAtSize(amp, ampSize)
+  const w2 = titleFont.widthOfTextAtSize(part2, size)
+  const startX = centerX - (w1 + wAmp + w2) / 2
+
+  page.drawText(part1, { x: startX, y, size, font: titleFont, color })
+  page.drawText(amp, { x: startX + w1, y, size: ampSize, font: ampFont, color })
+  page.drawText(part2, { x: startX + w1 + wAmp, y, size, font: titleFont, color })
 }
 
 async function drawPrintKloudWatermark(pdfDoc: PDFDocument, page: PDFPage) {
@@ -224,7 +250,7 @@ async function drawSessionalReportPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, boldItalic, universityTitle, isCustomUnicode } = fonts
+  const { regular, bold, boldItalic, universityTitle, timesAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -254,27 +280,28 @@ async function drawSessionalReportPdf(
 
   const titleAreaLeft = crestX + crestW + 14
   const titleAreaWidth = marginRight - titleAreaLeft - 8
+  const titleCenterX = titleAreaLeft + titleAreaWidth / 2
   const uniLine1 = 'Khulna University of'
-  const uniLine2 = 'Engineering & Technology'
   const uniSize = 20
 
   const line1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
-  const line2W = universityTitle.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
-    x: titleAreaLeft + (titleAreaWidth - line1W) / 2,
+    x: titleCenterX - line1W / 2,
     y: headerTopY - 22,
     size: uniSize,
     font: universityTitle,
     color: black,
   })
-  page.drawText(uniLine2, {
-    x: titleAreaLeft + (titleAreaWidth - line2W) / 2,
-    y: headerTopY - 47,
-    size: uniSize,
-    font: universityTitle,
-    color: black,
-  })
+  drawEngineeringAndTechnologyLine(
+    page,
+    titleCenterX,
+    headerTopY - 47,
+    uniSize,
+    universityTitle,
+    timesAmpersand,
+    black,
+  )
 
   // 2. Centered Boxed Title: SESSIONAL REPORT
   const headingText = cleanText(data.sessionalHeading || 'SESSIONAL REPORT', isCustomUnicode).toUpperCase()
@@ -565,7 +592,7 @@ async function drawAssignmentCoverPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, universityTitle, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, timesAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 66
@@ -590,12 +617,10 @@ async function drawAssignmentCoverPdf(
     }
   }
 
-  // 2. Centered University Name (Sketch Chalk font)
+  // 2. Centered University Name (Sketch Chalk font, Times New Roman for "&")
   const uniSize = 24
   const uniLine1 = 'Khulna University of'
-  const uniLine2 = 'Engineering & Technology'
   const u1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
-  const u2W = universityTitle.widthOfTextAtSize(uniLine2, uniSize)
 
   page.drawText(uniLine1, {
     x: (width - u1W) / 2,
@@ -604,13 +629,15 @@ async function drawAssignmentCoverPdf(
     font: universityTitle,
     color: black,
   })
-  page.drawText(uniLine2, {
-    x: (width - u2W) / 2,
-    y: height - 199,
-    size: uniSize,
-    font: universityTitle,
-    color: black,
-  })
+  drawEngineeringAndTechnologyLine(
+    page,
+    width / 2,
+    height - 199,
+    uniSize,
+    universityTitle,
+    timesAmpersand,
+    black,
+  )
 
   // 3. Centered Department Subtitle
   const deptLabel = formatDepartmentHeading(data.departmentShort)
