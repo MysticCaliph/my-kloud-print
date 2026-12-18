@@ -17,10 +17,12 @@ import {
 } from '@/lib/manual-order'
 import {
   CUSTOM_DELIVERY_OPTION,
+  SLIDES_PER_PAGE_OPTIONS,
   calculateDeliveryFeePoisha,
   calculatePrintCostPoisha,
   formatBDT,
   isCustomDeliveryOption,
+  type SlidesPerPage,
 } from '@/lib/print'
 
 interface ManualOrderUser {
@@ -78,6 +80,7 @@ export function ManualOrderModal({
   const [activeCustomerIndex, setActiveCustomerIndex] = useState(0)
   const [paperSize, setPaperSize] = useState<ManualPaperSize>('A4')
   const [printSide, setPrintSide] = useState<ManualPrintSide>('SINGLE')
+  const [slidesPerPage, setSlidesPerPage] = useState<SlidesPerPage>(1)
   const [totalPages, setTotalPages] = useState('1')
   const [copies, setCopies] = useState('1')
   const [deliveryOption, setDeliveryOption] = useState<string>('')
@@ -145,15 +148,23 @@ export function ManualOrderModal({
           paperSize === 'LEGAL' ? 'Legal' : 'A4',
           printSide,
           copyCount,
+          slidesPerPage,
         )
       : 0
   const deliveryFeePoisha =
     pageCountValid && copyCountValid
-      ? calculateDeliveryFeePoisha(pageCount, copyCount, deliveryOption)
+      ? calculateDeliveryFeePoisha(pageCount, copyCount, deliveryOption, slidesPerPage)
       : 0
   const totalCostPoisha =
     pageCountValid && copyCountValid
-      ? calculateManualOrderCostPoisha(paperSize, printSide, pageCount, copyCount, deliveryOption)
+      ? calculateManualOrderCostPoisha(
+          paperSize,
+          printSide,
+          pageCount,
+          copyCount,
+          deliveryOption,
+          slidesPerPage,
+        )
       : 0
   const totalCostValid = Number.isSafeInteger(totalCostPoisha) && totalCostPoisha > 0
   const walletBalancePoisha = getWalletBalancePoisha(selectedUser)
@@ -165,6 +176,7 @@ export function ManualOrderModal({
     setActiveCustomerIndex(0)
     setPaperSize('A4')
     setPrintSide('SINGLE')
+    setSlidesPerPage(1)
     setTotalPages('1')
     setCopies('1')
     setDeliveryOption('')
@@ -239,6 +251,7 @@ export function ManualOrderModal({
         customerPhone: selectedUser.phone,
         paperSize,
         printSide,
+        slidesPerPage,
         totalPages: pageCount,
         copies: copyCount,
         deliveryOption,
@@ -424,7 +437,23 @@ export function ManualOrderModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Slides / page</span>
+              <select
+                value={slidesPerPage}
+                onChange={(event) =>
+                  setSlidesPerPage(Number(event.target.value) as SlidesPerPage)
+                }
+                className="h-10 rounded-lg border border-white/[0.12] bg-[#0b111b] px-3 text-sm text-slate-100 outline-none focus:border-teal-300/50"
+              >
+                {SLIDES_PER_PAGE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? 'slide (Normal)' : 'slides/pg'}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Page count</span>
               <input

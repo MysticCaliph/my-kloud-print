@@ -12,6 +12,7 @@ import {
   Clock3,
   FileText,
   PackageCheck,
+  Pencil,
   Phone,
   Plus,
   Printer,
@@ -21,7 +22,9 @@ import {
   UserRound,
 } from 'lucide-react'
 import { Navbar } from '@/components/Navbar'
+import { EditOrderModal, type EditableAdminOrder } from '@/components/admin/edit-order-modal'
 import { ManualOrderModal } from '@/components/admin/manual-order-modal'
+import { normalizeSlidesPerPage, type SlidesPerPage } from '@/lib/print'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
@@ -41,9 +44,11 @@ interface PrintOrder {
   pages: number
   paperSize: PaperSize
   printSide: PrintSide
+  slidesPerPage: SlidesPerPage
   uploadMethod: UploadMethod
   copies: number
   total: number
+  totalPoisha: number
   promoCode: string | null
   discountPercent: number
   status: OrderStatus
@@ -172,6 +177,7 @@ export default function AdminPage() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('ALL')
   const [isManualOrderOpen, setIsManualOrderOpen] = useState(false)
+  const [editingOrder, setEditingOrder] = useState<EditableAdminOrder | null>(null)
   const [manualOrderNotice, setManualOrderNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
@@ -235,9 +241,11 @@ export default function AdminPage() {
             pages: job.total_pages,
             paperSize: job.paper_size === 'LEGAL' ? 'Legal' : job.paper_size,
             printSide: (job.print_side?.toUpperCase() === 'DUPLEX' ? 'DUPLEX' : 'SINGLE') as PrintSide,
+            slidesPerPage: normalizeSlidesPerPage(job.slides_per_page),
             uploadMethod: (job.upload_method?.toUpperCase() || 'DIRECT') as UploadMethod,
             copies: job.copies,
             total: Number(job.total_cost_poisha) / 100,
+            totalPoisha: Number(job.total_cost_poisha ?? 0),
             promoCode: job.promo_code ?? null,
             discountPercent: Number(job.discount_percent ?? 0),
             status: normalizeStatus(job.status),
@@ -620,7 +628,8 @@ export default function AdminPage() {
                         </div>
                         <div className="mt-1.5 text-xs text-slate-500">
                           <span className="text-slate-400">
-                            {order.paperSize} · {order.printSide === 'DUPLEX' ? 'Duplex' : 'Single'} · B&W
+                            {order.paperSize} · {order.printSide === 'DUPLEX' ? 'Duplex' : 'Single'}
+                            {order.slidesPerPage > 1 ? ` · ${order.slidesPerPage} slides/pg` : ''} · B&W
                           </span>
                           <span className="mx-1.5 text-slate-700">·</span>
                           {order.copies} {order.copies === 1 ? 'copy' : 'copies'}
@@ -654,6 +663,35 @@ export default function AdminPage() {
                             <ArrowDownToLine className="size-3.5" aria-hidden="true" />
                             Download PDF Stamp
                           </button>
+                          {order.status !== 'CANCELLED' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingOrder({
+                                  id: order.id,
+                                  token: order.token,
+                                  customerName: order.customerName,
+                                  phone: order.phone,
+                                  deliveryOption: order.deliveryOption,
+                                  deliveryAddress: order.deliveryAddress,
+                                  deliveryNotes: order.deliveryNotes,
+                                  pages: order.pages,
+                                  paperSize: order.paperSize,
+                                  printSide: order.printSide,
+                                  slidesPerPage: order.slidesPerPage,
+                                  copies: order.copies,
+                                  promoCode: order.promoCode,
+                                  discountPercent: order.discountPercent,
+                                  total: order.total,
+                                  totalPoisha: order.totalPoisha,
+                                })
+                              }
+                              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/20 bg-amber-300/[0.08] px-3 text-xs font-medium text-amber-200 transition-colors hover:border-amber-300/40 hover:bg-amber-300/15"
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              Edit
+                            </button>
+                          )}
                           {statusActions.length > 0 ? (
                             <label className="relative">
                               <span className="sr-only">Actions for {order.token}</span>
@@ -753,6 +791,14 @@ export default function AdminPage() {
         onOpenChange={setIsManualOrderOpen}
         onCreated={() => {
           setManualOrderNotice('Manual print job created.')
+          void fetchPrintJobs()
+        }}
+      />
+      <EditOrderModal
+        order={editingOrder}
+        onClose={() => setEditingOrder(null)}
+        onSaved={(msg) => {
+          setManualOrderNotice(msg)
           void fetchPrintJobs()
         }}
       />

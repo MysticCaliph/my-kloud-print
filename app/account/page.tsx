@@ -144,7 +144,7 @@ export default function AccountPage() {
         supabase
           .from('print_jobs')
           .select(
-            'token, created_at, total_pages, original_filename, paper_size, color_mode, print_side, upload_method, copies, delivery_option, delivery_address, delivery_notes, total_cost_poisha, status, file_storage_path',
+            'token, created_at, total_pages, original_filename, paper_size, color_mode, print_side, slides_per_page, upload_method, copies, delivery_option, delivery_address, delivery_notes, promo_code, discount_percent, discount_poisha, total_cost_poisha, status, file_storage_path',
           )
           .eq('user_id', account.id)
           .order('created_at', { ascending: false }),
@@ -185,11 +185,15 @@ export default function AccountPage() {
               paperSize: job.paper_size === 'LEGAL' ? 'Legal' : job.paper_size,
               color: 'B&W',
               printSide: job.print_side === 'DUPLEX' ? 'DUPLEX' : 'SINGLE',
+              slidesPerPage: Number(job.slides_per_page ?? 1),
               uploadMethod: job.upload_method || 'DIRECT',
               copies: job.copies,
               deliveryOption: job.delivery_option,
               address: job.delivery_address || job.delivery_option || 'Flexible / Standard',
               notes: job.delivery_notes,
+              promoCode: job.promo_code ?? null,
+              discountPercent: Number(job.discount_percent ?? 0),
+              discountPoisha: Number(job.discount_poisha ?? 0),
               total: job.total_cost_poisha / 100,
               fileStoragePath: job.file_storage_path,
               status: mappedStatus,
@@ -204,16 +208,21 @@ export default function AccountPage() {
             const txType = String(entry.transaction_type || '').toUpperCase()
             const isCredit = txType.includes('CREDIT') || txType.includes('TOP') || txType.includes('REFUND')
             const isRefund = txType.includes('REFUND')
+            const isOrderEdit = txType.includes('ORDER_EDIT')
             const normalizedStatus = String(entry.status || '').toUpperCase()
             return {
               id: entry.id,
               date: entry.created_at,
               type: isCredit ? 'TOP_UP' : 'PRINT_JOB',
-              description: isRefund
-                ? 'Order Refund Credited'
-                : isCredit
-                  ? 'Wallet Top-up Credit'
-                  : 'Print Job Deduction',
+              description: isOrderEdit
+                ? isCredit
+                  ? 'Order Edit Adjustment (Refund)'
+                  : 'Order Edit Adjustment (Charge)'
+                : isRefund
+                  ? 'Order Refund Credited'
+                  : isCredit
+                    ? 'Wallet Top-up Credit'
+                    : 'Print Job Deduction',
               amount: Math.abs(Number(entry.amount_poisha || 0)) / 100,
               trxId: null,
               status: isRefund
@@ -281,11 +290,15 @@ export default function AccountPage() {
         job_title: order.fileName,
         paper_size: order.paperSize,
         print_side: order.printSide || 'SINGLE',
+        slides_per_page: order.slidesPerPage ?? 1,
         print_type: order.color,
         page_count: order.pages,
         total_pages: order.pages,
         copies: order.copies,
         total_price: order.total,
+        promo_code: order.promoCode,
+        discount_percent: order.discountPercent,
+        discount_poisha: order.discountPoisha,
         delivery_option: order.deliveryOption,
         delivery_address: order.address,
         delivery_notes: order.notes,

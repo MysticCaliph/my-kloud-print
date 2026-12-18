@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import {
   calculateDeliveryFeePoisha,
   calculatePrintCostPoisha,
+  normalizeSlidesPerPage,
   type PaperSize,
 } from '@/lib/print'
 
@@ -14,6 +15,7 @@ export interface OfficialReceiptData {
   upload_method?: 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' | string
   paper_size?: 'A4' | 'Legal' | 'LEGAL' | string
   print_side?: 'Single' | 'Duplex' | 'SINGLE' | 'DUPLEX' | string
+  slides_per_page?: number
   page_count: number
   total_pages?: number
   copies: number
@@ -291,7 +293,11 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
     data.paper_size?.toUpperCase() === 'LEGAL' ? 'Legal' : 'A4'
   const sideDisplay =
     data.print_side?.toUpperCase() === 'DUPLEX' ? 'Duplex' : 'Single'
-  const paperAndSideDisplay = `${paperDisplay} (${sideDisplay})`
+  const slidesPerPage = normalizeSlidesPerPage(data.slides_per_page ?? 1)
+  const paperAndSideDisplay =
+    slidesPerPage > 1
+      ? `${paperDisplay} (${sideDisplay}, ${slidesPerPage}/pg)`
+      : `${paperDisplay} (${sideDisplay})`
   const totalPagesVal = Math.max(1, Number(data.total_pages ?? data.page_count ?? 1))
   const copiesVal = Math.max(1, Number(data.copies || 1))
   const pagesAndCopiesDisplay = `${totalPagesVal}p x ${copiesVal}`
@@ -306,11 +312,12 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
     paperDisplay,
     sideDisplay === 'Duplex' ? 'DUPLEX' : 'SINGLE',
     copiesVal,
+    slidesPerPage,
   )
 
   const computedDeliveryPoisha =
     data.delivery_option != null
-      ? calculateDeliveryFeePoisha(totalPagesVal, copiesVal, data.delivery_option)
+      ? calculateDeliveryFeePoisha(totalPagesVal, copiesVal, data.delivery_option, slidesPerPage)
       : Math.max(0, totalPoisha - computedPrintPoisha)
 
   const discountPoisha = Math.max(0, Number(data.discount_poisha ?? 0))

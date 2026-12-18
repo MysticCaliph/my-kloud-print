@@ -14,11 +14,15 @@ export interface AccountPrintOrder {
   paperSize: 'A4' | 'Legal'
   color: 'B&W'
   printSide?: 'Single' | 'Duplex' | 'SINGLE' | 'DUPLEX'
+  slidesPerPage?: number
   uploadMethod?: 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' | string
   copies: number
   deliveryOption?: string | null
   address: string
   notes?: string | null
+  promoCode?: string | null
+  discountPercent?: number
+  discountPoisha?: number
   total: number
   status: 'QUEUED' | 'PRINTED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
   fileStoragePath?: string | null

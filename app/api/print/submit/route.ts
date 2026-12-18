@@ -3,7 +3,12 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import QRCode from 'qrcode'
 import { NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
-import { calculatePrice, isCustomDeliveryOption, type PaperSize } from '@/lib/print'
+import {
+  calculatePrice,
+  isCustomDeliveryOption,
+  normalizeSlidesPerPage,
+  type PaperSize,
+} from '@/lib/print'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
@@ -347,6 +352,7 @@ export async function POST(request: Request) {
   const printSideRaw = (form.get('printSide') as string) || 'SINGLE'
   const printSide: 'SINGLE' | 'DUPLEX' =
     printSideRaw.toUpperCase() === 'DUPLEX' ? 'DUPLEX' : 'SINGLE'
+  const slidesPerPage = normalizeSlidesPerPage(form.get('slidesPerPage'))
 
   if (typeof submittedUserId !== 'string' || submittedUserId !== user.id) {
     return jsonError('The submitted user does not match the signed-in account.', 403)
@@ -558,6 +564,7 @@ export async function POST(request: Request) {
     color: 'bw',
     paperSize: paperSizeValue,
     side: printSide === 'DUPLEX' ? 'duplex' : 'single',
+    slidesPerPage,
     copies,
     deliveryOption,
     discountPercent: appliedPromo?.discountPercent ?? 0,
@@ -616,6 +623,7 @@ export async function POST(request: Request) {
         color_mode: 'bw',
         paper_size: paperSizeValue,
         print_side: printSide,
+        slides_per_page: slidesPerPage,
         upload_method: uploadMethod,
         copies,
         total_cost_poisha: totalCostPoisha,
@@ -670,7 +678,7 @@ export async function POST(request: Request) {
           selectedPageCount: selectedPagesCount,
           pageRange: finalPageRange,
           paperSize: paperSizeValue,
-          printSide: printSide === 'DUPLEX' ? 'Duplex' : 'Single',
+          printSide: `${printSide === 'DUPLEX' ? 'Duplex' : 'Single'}${slidesPerPage > 1 ? ` · ${slidesPerPage} slides/pg` : ''}`,
           uploadMethod,
           copies,
           deliveryOption: deliveryWithAddress,
@@ -685,7 +693,7 @@ export async function POST(request: Request) {
           selectedPageCount: selectedPagesCount,
           pageRange: finalPageRange,
           paperSize: paperSizeValue,
-          printSide: printSide === 'DUPLEX' ? 'Duplex' : 'Single',
+          printSide: `${printSide === 'DUPLEX' ? 'Duplex' : 'Single'}${slidesPerPage > 1 ? ` · ${slidesPerPage} slides/pg` : ''}`,
           uploadMethod,
           copies,
           totalCostBdt,
@@ -722,8 +730,8 @@ export async function POST(request: Request) {
         `🖨️ *New ${uploadMethod} Print Order*\n\n` +
         `• *Order:* \`${token}\`\n` +
         `• *Customer:* ${escapeMarkdown(finalCustomerName)} (${phoneValue.trim()})\n` +
-        `• *Specs:* ${selectedPagesCount} pgs · ${paperSizeValue} · ${printSide} · B&W · x${copies}\n` +
-        `• *Total:* Tk. ${totalCostBdt}\n` +
+        `• *Specs:* ${selectedPagesCount} pgs · ${paperSizeValue} · ${printSide}${slidesPerPage > 1 ? ` · ${slidesPerPage} slides/pg` : ''} · B&W · x${copies}\n` +
+        `• *Total:* Tk. ${totalCostBdt}${appliedPromo ? ` (${appliedPromo.code} -${appliedPromo.discountPercent}%)` : ''}\n` +
         `• *Method:* ${uploadMethod} (Customer sends file directly)\n` +
         `• *Delivery:* ${escapeMarkdown(deliveryWithAddress)}` +
         (deliveryNotes ? `\n• *Notes:* ${escapeMarkdown(deliveryNotes)}` : '')

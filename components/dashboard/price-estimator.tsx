@@ -64,6 +64,7 @@ export function PriceEstimator({
   const isDuplex = options.side === 'duplex'
   const hasDeliveryFee = price.deliveryFeePoisha > 0
   const hasDiscount = price.discountPoisha > 0
+  const isMultiSlide = price.slidesPerPage > 1
 
   return (
     <section aria-labelledby="estimate-heading" className="flex flex-col gap-4">
@@ -75,7 +76,16 @@ export function PriceEstimator({
       </div>
 
       <div className="rounded-lg border border-dashed border-border bg-background/50 p-3 text-center font-mono text-xs text-muted-foreground tabular-nums">
-        {isDuplex ? (
+        {isMultiSlide ? (
+          <>
+            <span className="text-foreground">{selectedPages}</span> slides ÷{' '}
+            <span className="text-foreground">{price.slidesPerPage}</span> ={' '}
+            <span className="text-foreground">{price.effectivePagesPerCopy}</span> printed{' '}
+            {price.effectivePagesPerCopy === 1 ? 'side' : 'sides'} ×{' '}
+            <span className="text-foreground">{options.copies}</span>{' '}
+            {options.copies === 1 ? 'copy' : 'copies'}
+          </>
+        ) : isDuplex ? (
           <>
             <span className="text-foreground">{selectedPages}</span> pages (
             <span className="text-foreground">{price.sheets / options.copies}</span> sheets/copy) ×{' '}
@@ -93,7 +103,20 @@ export function PriceEstimator({
       </div>
 
       <dl className="flex flex-col gap-2.5" aria-live="polite">
-        <Row label="Selected pages" value={`${selectedPages}`} muted />
+        <Row
+          label={isMultiSlide ? 'Source slides / pages' : 'Selected pages'}
+          value={`${selectedPages}`}
+          muted
+        />
+        <Row
+          label="Slides per page"
+          value={
+            isMultiSlide
+              ? `${price.slidesPerPage} / pg (${price.effectivePagesPerCopy} sides)`
+              : '1 / pg (Normal)'
+          }
+          muted
+        />
         <Row label="Print mode" value="Black & White" muted />
         <Row
           label={`Rate (${options.paperSize} ${isDuplex ? 'Duplex' : 'Single'})`}
@@ -106,8 +129,8 @@ export function PriceEstimator({
         />
         <Row label="Copies" value={`× ${options.copies}`} muted />
         <Row
-          label="Total printed pages"
-          value={`${price.totalPrintedPages} ${price.totalPrintedPages === 1 ? 'page' : 'pages'}`}
+          label="Total printed sides"
+          value={`${price.totalPrintedPages} ${price.totalPrintedPages === 1 ? 'side' : 'sides'}`}
           muted
         />
 
@@ -156,7 +179,8 @@ export function PriceEstimator({
       </dl>
 
       <p className="text-xs text-muted-foreground">
-        {options.paperSize} · {isDuplex ? 'Duplex (double-sided)' : 'Single-sided'} ·{' '}
+        {options.paperSize} · {isDuplex ? 'Duplex (double-sided)' : 'Single-sided'}
+        {isMultiSlide ? ` · ${price.slidesPerPage} slides/pg` : ''} ·{' '}
         {price.sheets} {price.sheets === 1 ? 'sheet' : 'sheets'} of paper
         {hasDiscount ? ` · Saved ${formatBDT(price.discount)}` : ''}
         {hasDeliveryFee ? ` · Includes ${formatBDT(price.deliveryFee)} delivery fee` : ''}

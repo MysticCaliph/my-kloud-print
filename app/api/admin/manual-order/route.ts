@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { calculateManualOrderCostPoisha, type ManualPrintSide } from '@/lib/manual-order'
-import { isCustomDeliveryOption } from '@/lib/print'
+import { isCustomDeliveryOption, normalizeSlidesPerPage } from '@/lib/print'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
@@ -105,6 +105,7 @@ export async function POST(request: Request) {
   const userId = input.userId
   const paperSize = input.paperSize
   const printSide: ManualPrintSide = input.printSide === 'DUPLEX' ? 'DUPLEX' : 'SINGLE'
+  const slidesPerPage = normalizeSlidesPerPage(input.slidesPerPage)
   const totalPages = input.totalPages
   const copies = input.copies
   const deliveryOption = input.deliveryOption
@@ -177,6 +178,7 @@ export async function POST(request: Request) {
     totalPages,
     copies,
     deliveryOption,
+    slidesPerPage,
   )
   if (!Number.isSafeInteger(totalCostPoisha) || totalCostPoisha <= 0) {
     return jsonError('The calculated order total is outside the supported range.', 400)
@@ -257,6 +259,7 @@ export async function POST(request: Request) {
         file_storage_path: null,
         paper_size: paperSize,
         print_side: printSide,
+        slides_per_page: slidesPerPage,
         upload_method: 'DIRECT',
         color_mode: 'bw',
         total_pages: totalPages,

@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       supabaseAdmin
         .from('print_jobs')
         .select(
-          'token, user_id, customer_name, customer_phone, delivery_option, delivery_address, delivery_notes, total_pages, paper_size, color_mode, print_side, upload_method, copies, total_cost_poisha, promo_code, discount_percent, discount_poisha, created_at, original_filename',
+          'token, user_id, customer_name, customer_phone, delivery_option, delivery_address, delivery_notes, total_pages, paper_size, color_mode, print_side, slides_per_page, upload_method, copies, total_cost_poisha, promo_code, discount_percent, discount_poisha, created_at, original_filename',
         )
         .eq('id', id)
         .maybeSingle(),
@@ -118,6 +118,7 @@ export async function GET(request: Request) {
       upload_method: job.upload_method || 'DIRECT',
       paper_size: job.paper_size,
       print_side: job.print_side || 'SINGLE',
+      slides_per_page: job.slides_per_page ?? 1,
       page_count: job.total_pages,
       total_pages: job.total_pages,
       copies: job.copies,

@@ -6,6 +6,7 @@ export interface CreateAdminManualOrderInput {
   customerPhone?: string
   paperSize: ManualPaperSize
   printSide?: ManualPrintSide
+  slidesPerPage?: number
   totalPages: number
   copies: number
   deliveryOption?: string
@@ -31,6 +32,7 @@ export async function createAdminManualOrder({
   customerPhone,
   paperSize,
   printSide = 'SINGLE',
+  slidesPerPage = 1,
   totalPages,
   copies,
   deliveryOption,
@@ -48,6 +50,7 @@ export async function createAdminManualOrder({
       customerPhone,
       paperSize,
       printSide,
+      slidesPerPage,
       colorMode: 'bw',
       totalPages,
       copies,

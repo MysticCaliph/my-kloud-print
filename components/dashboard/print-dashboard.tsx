@@ -52,6 +52,7 @@ const DEFAULT_OPTIONS: PrintOptions = {
   color: 'bw',
   paperSize: 'A4',
   side: 'single',
+  slidesPerPage: 1,
   copies: 1,
 }
 
@@ -219,6 +220,7 @@ export function PrintDashboard() {
     uploadMethod: UploadMethod
     paperSize: PaperSize
     printSide: 'single' | 'duplex'
+    slidesPerPage: number
     pages: number
     copies: number
     customerName: string
@@ -294,6 +296,7 @@ export function PrintDashboard() {
     customerPhone: account?.phone || 'Not provided',
     paperSize: options.paperSize,
     printSide: options.side,
+    slidesPerPage: options.slidesPerPage,
     totalPages: effectivePageCount,
     copies: options.copies,
     deliveryOption: deliveryOption || 'Flexible / Skip',
@@ -308,6 +311,7 @@ export function PrintDashboard() {
         customerPhone: lastJob.customerPhone,
         paperSize: lastJob.paperSize,
         printSide: lastJob.printSide,
+        slidesPerPage: lastJob.slidesPerPage,
         totalPages: lastJob.pages,
         copies: lastJob.copies,
         deliveryOption: lastJob.deliveryOption || 'Flexible / Skip',
@@ -343,6 +347,7 @@ export function PrintDashboard() {
       formData.append('totalPages', String(effectivePageCount))
       formData.append('paperSize', options.paperSize)
       formData.append('printSide', options.side === 'duplex' ? 'DUPLEX' : 'SINGLE')
+      formData.append('slidesPerPage', String(options.slidesPerPage))
       formData.append('colorMode', 'bw')
       formData.append('copies', String(options.copies))
       formData.append('totalCostPoisha', String(price.grandTotalPoisha))
@@ -435,6 +440,7 @@ export function PrintDashboard() {
         uploadMethod,
         paperSize: options.paperSize,
         printSide: options.side,
+        slidesPerPage: options.slidesPerPage,
         pages: effectivePageCount,
         copies: options.copies,
         customerName: account.name || 'Customer',

@@ -1,13 +1,14 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Check, Copy, Minus, Plus, Settings2 } from 'lucide-react'
+import { Check, Copy, LayoutGrid, Minus, Plus, Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   MAX_COPIES,
+  SLIDES_PER_PAGE_OPTIONS,
   type PaperSize,
   type PrintOptions,
-  type PrintSide,
+  type SlidesPerPage,
 } from '@/lib/print'
 
 interface PrintOptionsPanelProps {
@@ -110,6 +111,23 @@ function SideIcon({ side }: { side: 'single' | 'duplex' }) {
   )
 }
 
+function SlidesGridIcon({ count }: { count: SlidesPerPage }) {
+  const cols = count === 1 ? 'grid-cols-1' : count === 2 ? 'grid-cols-1' : 'grid-cols-2'
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid h-7 w-[22px] shrink-0 gap-[2px] rounded-[2px] border border-muted-foreground/60 bg-background/80 p-[2px]',
+        cols,
+      )}
+    >
+      {Array.from({ length: count }).map((_, idx) => (
+        <span key={idx} className="rounded-[1px] bg-muted-foreground/60" />
+      ))}
+    </span>
+  )
+}
+
 export function PrintOptionsPanel({ options, onChange }: PrintOptionsPanelProps) {
   const update = <K extends keyof PrintOptions>(key: K, value: PrintOptions[K]) =>
     onChange({ ...options, [key]: value })
@@ -176,6 +194,49 @@ export function PrintOptionsPanel({ options, onChange }: PrintOptionsPanelProps)
             },
           ]}
         />
+
+        {/* Slides per page (N-up) selector */}
+        <fieldset className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <legend className="flex items-center gap-2 text-sm font-medium">
+              <LayoutGrid className="size-4 text-muted-foreground" aria-hidden="true" />
+              Slides per page
+            </legend>
+            <span className="text-xs text-muted-foreground">
+              Reduces printed pages &amp; cost
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {SLIDES_PER_PAGE_OPTIONS.map((count) => {
+              const checked = options.slidesPerPage === count
+              return (
+                <button
+                  key={count}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  onClick={() => update('slidesPerPage', count)}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                    checked
+                      ? 'border-primary bg-primary/10'
+                      : 'border-border bg-background/50 hover:border-muted-foreground/40',
+                  )}
+                >
+                  <SlidesGridIcon count={count} />
+                  <span className="flex flex-col leading-tight">
+                    <span className="text-sm font-semibold">
+                      {count} {count === 1 ? 'slide' : 'slides'}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {count === 1 ? 'Normal' : 'per page'}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
 
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">

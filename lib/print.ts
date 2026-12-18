@@ -3,10 +3,20 @@ export type PaperSize = 'A4' | 'Legal'
 export type PrintSide = 'single' | 'duplex' | 'SINGLE' | 'DUPLEX'
 export type UploadMethod = 'DIRECT' | 'WHATSAPP' | 'TELEGRAM'
 
+export const SLIDES_PER_PAGE_OPTIONS = [1, 2, 4, 6] as const
+export type SlidesPerPage = (typeof SLIDES_PER_PAGE_OPTIONS)[number]
+
+export function normalizeSlidesPerPage(value: unknown): SlidesPerPage {
+  const n = Number(value)
+  if (n === 2 || n === 4 || n === 6) return n
+  return 1
+}
+
 export interface PrintOptions {
   color: 'bw'
   paperSize: PaperSize
   side: 'single' | 'duplex'
+  slidesPerPage: SlidesPerPage
   copies: number
 }
 
@@ -56,17 +66,20 @@ export function isCustomDeliveryOption(deliveryOption?: string | null): boolean 
 
 /**
  * Calculates tiered delivery fee in poisha when "Any Other Place (Charge Applicable)" is selected:
- * - Total printed pages (selectedPages * copies) <= 50: 20 TK (2000 poisha)
- * - Total printed pages (selectedPages * copies) > 50: 30 TK (3000 poisha)
+ * - Total printed sides (ceil(selectedPages / slidesPerPage) * copies) <= 50: 20 TK (2000 poisha)
+ * - Total printed sides > 50: 30 TK (3000 poisha)
  */
 export function calculateDeliveryFeePoisha(
   selectedPages: number,
   copies: number,
   deliveryOption?: string | null,
+  slidesPerPage: number = 1,
 ): number {
   if (!isCustomDeliveryOption(deliveryOption)) return 0
   if (selectedPages <= 0 || copies <= 0) return 0
-  const totalPrintedPages = selectedPages * copies
+  const nUp = normalizeSlidesPerPage(slidesPerPage)
+  const effectivePagesPerCopy = Math.ceil(selectedPages / nUp)
+  const totalPrintedPages = effectivePagesPerCopy * copies
   return totalPrintedPages <= 50
     ? DELIVERY_FEE_POISHA.upTo50Pages
     : DELIVERY_FEE_POISHA.over50Pages
@@ -120,7 +133,7 @@ export function pagesToRange(pages: number[]) {
 }
 
 /**
- * Calculates print cost in poisha based on:
+ * Calculates print cost in poisha based on effective printed sides = ceil(selectedPages / slidesPerPage):
  * - A4 Single: 175 poisha (1.75 TK)
  * - A4 Duplex: 200 poisha per full 2-page sheet + 175 poisha for an odd page
  * - Legal Single: 300 poisha (3.00 TK)
@@ -131,9 +144,12 @@ export function calculatePrintCostPoisha(
   paperSize: PaperSize,
   side: 'single' | 'duplex' | 'SINGLE' | 'DUPLEX',
   copies: number,
+  slidesPerPage: number = 1,
 ): number {
   if (selectedPages <= 0 || copies <= 0) return 0
 
+  const nUp = normalizeSlidesPerPage(slidesPerPage)
+  const effectivePages = Math.ceil(selectedPages / nUp)
   const isDuplex = side === 'duplex' || side === 'DUPLEX'
   const isA4 = paperSize === 'A4'
   const singleRate = isA4
@@ -145,11 +161,11 @@ export function calculatePrintCostPoisha(
 
   let costPerCopyPoisha: number
   if (isDuplex) {
-    const fullSheets = Math.floor(selectedPages / 2)
-    const hasOddPage = selectedPages % 2 === 1
+    const fullSheets = Math.floor(effectivePages / 2)
+    const hasOddPage = effectivePages % 2 === 1
     costPerCopyPoisha = fullSheets * duplexSheetRate + (hasOddPage ? singleRate : 0)
   } else {
-    costPerCopyPoisha = selectedPages * singleRate
+    costPerCopyPoisha = effectivePages * singleRate
   }
 
   return costPerCopyPoisha * copies
@@ -161,6 +177,7 @@ export function calculatePrice(
     color?: string
     paperSize: PaperSize
     side: 'single' | 'duplex' | 'SINGLE' | 'DUPLEX'
+    slidesPerPage?: number
     copies: number
     deliveryOption?: string | null
     discountPercent?: number
@@ -168,6 +185,9 @@ export function calculatePrice(
 ) {
   const isA4 = options.paperSize === 'A4'
   const isDuplex = options.side === 'duplex' || options.side === 'DUPLEX'
+  const slidesPerPage = normalizeSlidesPerPage(options.slidesPerPage ?? 1)
+  const effectivePagesPerCopy = selectedPages > 0 ? Math.ceil(selectedPages / slidesPerPage) : 0
+
   const singleRatePoisha = isA4
     ? PRINT_RATES_POISHA.A4.singlePagePoisha
     : PRINT_RATES_POISHA.Legal.singlePagePoisha
@@ -180,6 +200,7 @@ export function calculatePrice(
     options.paperSize,
     options.side,
     options.copies,
+    slidesPerPage,
   )
 
   const clampedDiscountPercent = Math.min(
@@ -196,18 +217,21 @@ export function calculatePrice(
     selectedPages,
     options.copies,
     options.deliveryOption,
+    slidesPerPage,
   )
 
   const grandTotalPoisha = discountedPrintCostPoisha + deliveryFeePoisha
-  const sheetsPerCopy = isDuplex ? Math.ceil(selectedPages / 2) : selectedPages
+  const sheetsPerCopy = isDuplex ? Math.ceil(effectivePagesPerCopy / 2) : effectivePagesPerCopy
   const totalSheets = sheetsPerCopy * options.copies
-  const totalPrintedPages = Math.max(0, selectedPages * options.copies)
+  const totalPrintedPages = Math.max(0, effectivePagesPerCopy * options.copies)
 
   return {
     ratePoisha: singleRatePoisha,
     rate: singleRatePoisha / 100,
     duplexSheetRatePoisha,
     duplexSheetRate: duplexSheetRatePoisha / 100,
+    slidesPerPage,
+    effectivePagesPerCopy,
     printCostPoisha,
     printCost: printCostPoisha / 100,
     discountPercent: clampedDiscountPercent,
@@ -221,8 +245,8 @@ export function calculatePrice(
     grandTotal: grandTotalPoisha / 100,
     sheets: totalSheets,
     totalPrintedPages,
-    fullSheetsPerCopy: Math.floor(selectedPages / 2),
-    hasOddPage: selectedPages % 2 === 1,
+    fullSheetsPerCopy: Math.floor(effectivePagesPerCopy / 2),
+    hasOddPage: effectivePagesPerCopy % 2 === 1,
   }
 }
 
@@ -232,6 +256,7 @@ export function buildOrderMessageText(params: {
   customerPhone?: string | null
   paperSize: string
   printSide: string
+  slidesPerPage?: number
   totalPages: number
   copies: number
   deliveryOption?: string | null
@@ -243,6 +268,8 @@ export function buildOrderMessageText(params: {
   const phoneText = params.customerPhone?.trim() || 'Not provided'
   const paperText = params.paperSize.toUpperCase() === 'LEGAL' ? 'Legal' : 'A4'
   const sideText = params.printSide.toUpperCase() === 'DUPLEX' ? 'Duplex' : 'Single'
+  const nUp = normalizeSlidesPerPage(params.slidesPerPage ?? 1)
+  const slideLabel = nUp > 1 ? ` · ${nUp} slides/pg` : ''
   const deliveryOpt = params.deliveryOption?.trim() || 'Flexible / Skip'
   const customPlace = params.deliveryAddress?.trim()
   const deliveryDisplay = customPlace ? `${deliveryOpt} - ${customPlace}` : deliveryOpt
@@ -253,7 +280,7 @@ export function buildOrderMessageText(params: {
     `• Order Token: ${tokenText}`,
     `• Name: ${nameText}`,
     `• Phone: ${phoneText}`,
-    `• Specs: ${paperText} (${sideText}) | ${params.totalPages} Pages × ${params.copies} Copies`,
+    `• Specs: ${paperText} (${sideText}${slideLabel}) | ${params.totalPages} Pages × ${params.copies} Copies`,
     `• Delivery: ${deliveryDisplay}`,
     `• Notes: ${notesDisplay}`,
     '(Attached is my file for printing)',

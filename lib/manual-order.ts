@@ -1,6 +1,7 @@
 import {
   calculateDeliveryFeePoisha,
   calculatePrintCostPoisha,
+  normalizeSlidesPerPage,
   type PaperSize,
 } from '@/lib/print'
 
@@ -13,9 +14,11 @@ export function calculateManualOrderCostPoisha(
   totalPages: number,
   copies: number,
   deliveryOption?: string | null,
+  slidesPerPage: number = 1,
 ) {
   const normalizedPaper: PaperSize = paperSize === 'LEGAL' ? 'Legal' : 'A4'
-  const printPoisha = calculatePrintCostPoisha(totalPages, normalizedPaper, side, copies)
-  const deliveryPoisha = calculateDeliveryFeePoisha(totalPages, copies, deliveryOption)
+  const nUp = normalizeSlidesPerPage(slidesPerPage)
+  const printPoisha = calculatePrintCostPoisha(totalPages, normalizedPaper, side, copies, nUp)
+  const deliveryPoisha = calculateDeliveryFeePoisha(totalPages, copies, deliveryOption, nUp)
   return printPoisha + deliveryPoisha
 }
