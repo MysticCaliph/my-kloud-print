@@ -67,7 +67,7 @@ interface EmbeddedSerifFonts {
   bold: PDFFont
   boldItalic: PDFFont
   universityTitle: PDFFont
-  timesAmpersand: PDFFont
+  cambriaAmpersand: PDFFont
   isCustomUnicode: boolean
 }
 
@@ -152,11 +152,12 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
   let boldItalic: PDFFont
   let isCustomUnicode = false
 
-  const [regularBytes, boldBytes, boldItalicBytes, sketchBytes] = await Promise.all([
+  const [regularBytes, boldBytes, boldItalicBytes, sketchBytes, caladeaBytes] = await Promise.all([
     fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
     fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
     fetchPublicAsset('/fonts/DejaVuSerif-BoldItalic.ttf'),
     fetchPublicAsset('/fonts/Sketch_Chalk.otf'),
+    fetchPublicAsset('/fonts/Caladea-Regular.ttf'),
   ])
 
   try {
@@ -187,9 +188,18 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
     }
   }
 
-  const timesAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
+  let cambriaAmpersand: PDFFont
+  if (caladeaBytes) {
+    try {
+      cambriaAmpersand = await pdfDoc.embedFont(caladeaBytes, { subset: true })
+    } catch {
+      cambriaAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
+    }
+  } else {
+    cambriaAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
+  }
 
-  return { regular, bold, boldItalic, universityTitle, timesAmpersand, isCustomUnicode }
+  return { regular, bold, boldItalic, universityTitle, cambriaAmpersand, isCustomUnicode }
 }
 
 function drawEngineeringAndTechnologyLine(
@@ -250,7 +260,7 @@ async function drawSessionalReportPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, boldItalic, universityTitle, timesAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, boldItalic, universityTitle, cambriaAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -299,7 +309,7 @@ async function drawSessionalReportPdf(
     headerTopY - 47,
     uniSize,
     universityTitle,
-    timesAmpersand,
+    cambriaAmpersand,
     black,
   )
 
@@ -592,7 +602,7 @@ async function drawAssignmentCoverPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, universityTitle, timesAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, cambriaAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 66
@@ -617,7 +627,7 @@ async function drawAssignmentCoverPdf(
     }
   }
 
-  // 2. Centered University Name (Sketch Chalk font, Times New Roman for "&")
+  // 2. Centered University Name (Sketch Chalk font, Cambria/Caladea Body for "&")
   const uniSize = 24
   const uniLine1 = 'Khulna University of'
   const u1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
@@ -635,7 +645,7 @@ async function drawAssignmentCoverPdf(
     height - 199,
     uniSize,
     universityTitle,
-    timesAmpersand,
+    cambriaAmpersand,
     black,
   )
 

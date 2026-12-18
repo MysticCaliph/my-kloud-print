@@ -82,8 +82,8 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 <p className="text-[15px] tracking-tight sm:text-[18px]">
                   Engineering{' '}
                   <span
-                    className="font-bold"
-                    style={{ fontFamily: '"Times New Roman", Times, serif' }}
+                    className="font-normal"
+                    style={{ fontFamily: 'Cambria, "Caladea", Georgia, serif' }}
                   >
                     &amp;
                   </span>{' '}
@@ -189,8 +189,8 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
               <p className="text-[18px] sm:text-[21px]">
                 Engineering{' '}
                 <span
-                  className="font-bold"
-                  style={{ fontFamily: '"Times New Roman", Times, serif' }}
+                  className="font-normal"
+                  style={{ fontFamily: 'Cambria, "Caladea", Georgia, serif' }}
                 >
                   &amp;
                 </span>{' '}
