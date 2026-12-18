@@ -67,7 +67,7 @@ interface EmbeddedSerifFonts {
   bold: PDFFont
   boldItalic: PDFFont
   universityTitle: PDFFont
-  cambriaAmpersand: PDFFont
+  cabinSketchAmpersand: PDFFont
   isCustomUnicode: boolean
 }
 
@@ -152,12 +152,12 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
   let boldItalic: PDFFont
   let isCustomUnicode = false
 
-  const [regularBytes, boldBytes, boldItalicBytes, sketchBytes, caladeaBytes] = await Promise.all([
+  const [regularBytes, boldBytes, boldItalicBytes, sketchBytes, cabinSketchBytes] = await Promise.all([
     fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
     fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
     fetchPublicAsset('/fonts/DejaVuSerif-BoldItalic.ttf'),
     fetchPublicAsset('/fonts/Sketch_Chalk.otf'),
-    fetchPublicAsset('/fonts/Caladea-Regular.ttf'),
+    fetchPublicAsset('/fonts/CabinSketch-Regular.ttf'),
   ])
 
   try {
@@ -188,18 +188,18 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
     }
   }
 
-  let cambriaAmpersand: PDFFont
-  if (caladeaBytes) {
+  let cabinSketchAmpersand: PDFFont
+  if (cabinSketchBytes) {
     try {
-      cambriaAmpersand = await pdfDoc.embedFont(caladeaBytes, { subset: true })
+      cabinSketchAmpersand = await pdfDoc.embedFont(cabinSketchBytes, { subset: true })
     } catch {
-      cambriaAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
+      cabinSketchAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
     }
   } else {
-    cambriaAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
+    cabinSketchAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
   }
 
-  return { regular, bold, boldItalic, universityTitle, cambriaAmpersand, isCustomUnicode }
+  return { regular, bold, boldItalic, universityTitle, cabinSketchAmpersand, isCustomUnicode }
 }
 
 function drawEngineeringAndTechnologyLine(
@@ -214,7 +214,7 @@ function drawEngineeringAndTechnologyLine(
   const part1 = 'Engineering '
   const amp = '&'
   const part2 = ' Technology'
-  const ampSize = size * 0.92
+  const ampSize = size
   const w1 = titleFont.widthOfTextAtSize(part1, size)
   const wAmp = ampFont.widthOfTextAtSize(amp, ampSize)
   const w2 = titleFont.widthOfTextAtSize(part2, size)
@@ -260,7 +260,7 @@ async function drawSessionalReportPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, boldItalic, universityTitle, cambriaAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, boldItalic, universityTitle, cabinSketchAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -309,7 +309,7 @@ async function drawSessionalReportPdf(
     headerTopY - 47,
     uniSize,
     universityTitle,
-    cambriaAmpersand,
+    cabinSketchAmpersand,
     black,
   )
 
@@ -602,7 +602,7 @@ async function drawAssignmentCoverPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, universityTitle, cambriaAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, cabinSketchAmpersand, isCustomUnicode } = fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 66
@@ -627,7 +627,7 @@ async function drawAssignmentCoverPdf(
     }
   }
 
-  // 2. Centered University Name (Sketch Chalk font, Cambria/Caladea Body for "&")
+  // 2. Centered University Name (Sketch Chalk font, Cabin Sketch for "&")
   const uniSize = 24
   const uniLine1 = 'Khulna University of'
   const u1W = universityTitle.widthOfTextAtSize(uniLine1, uniSize)
@@ -645,7 +645,7 @@ async function drawAssignmentCoverPdf(
     height - 199,
     uniSize,
     universityTitle,
-    cambriaAmpersand,
+    cabinSketchAmpersand,
     black,
   )
 

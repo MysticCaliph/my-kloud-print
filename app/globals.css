@@ -35,8 +35,8 @@
 }
 
 @font-face {
-  font-family: 'Caladea';
-  src: url('/fonts/Caladea-Regular.ttf') format('truetype');
+  font-family: 'Cabin Sketch';
+  src: url('/fonts/CabinSketch-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;

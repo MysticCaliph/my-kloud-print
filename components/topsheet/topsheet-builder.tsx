@@ -83,7 +83,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   Engineering{' '}
                   <span
                     className="font-normal"
-                    style={{ fontFamily: 'Cambria, "Caladea", Georgia, serif' }}
+                    style={{ fontFamily: '"Cabin Sketch", serif' }}
                   >
                     &amp;
                   </span>{' '}
@@ -190,7 +190,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 Engineering{' '}
                 <span
                   className="font-normal"
-                  style={{ fontFamily: 'Cambria, "Caladea", Georgia, serif' }}
+                  style={{ fontFamily: '"Cabin Sketch", serif' }}
                 >
                   &amp;
                 </span>{' '}
@@ -283,36 +283,70 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
   )
 }
 
+const DRAFT_SESSION_KEY = 'printkloud:topsheet-draft:v1'
+
 export function TopsheetBuilder() {
   const router = useRouter()
   const { account } = useSupabaseAccount()
   const [form, setForm] = useState<TopsheetFormData>(DEFAULT_TOPSHEET_DATA)
   const [showSecondTeacher, setShowSecondTeacher] = useState(false)
+  const [isDraftHydrated, setIsDraftHydrated] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
   const [isSendingToPrint, setIsSendingToPrint] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     try {
+      const sessionRaw = sessionStorage.getItem(DRAFT_SESSION_KEY)
+      if (sessionRaw) {
+        const parsed = JSON.parse(sessionRaw) as {
+          form?: Partial<TopsheetFormData>
+          showSecondTeacher?: boolean
+        }
+        if (parsed?.form) {
+          setForm((prev) => ({ ...prev, ...parsed.form }))
+          if (typeof parsed.showSecondTeacher === 'boolean') {
+            setShowSecondTeacher(parsed.showSecondTeacher)
+          }
+          setIsDraftHydrated(true)
+          return
+        }
+      }
+
       const raw = localStorage.getItem(STORAGE_KEY)
-      if (!raw) return
-      const saved = JSON.parse(raw) as SavedStudentPrefs
-      setForm((prev) => ({
-        ...prev,
-        departmentShort: saved.departmentShort || prev.departmentShort,
-        teacherDepartmentShort: saved.departmentShort || prev.teacherDepartmentShort,
-        secondTeacherDepartmentShort: saved.departmentShort || prev.secondTeacherDepartmentShort,
-        studentName: saved.studentName || prev.studentName,
-        studentRoll: saved.studentRoll || prev.studentRoll,
-        studentGroup: saved.studentGroup || prev.studentGroup,
-        studentSection: saved.studentSection || prev.studentSection,
-        year: saved.year || prev.year,
-        term: saved.term || prev.term,
-      }))
+      if (raw) {
+        const saved = JSON.parse(raw) as SavedStudentPrefs
+        setForm((prev) => ({
+          ...prev,
+          departmentShort: saved.departmentShort || prev.departmentShort,
+          teacherDepartmentShort: saved.departmentShort || prev.teacherDepartmentShort,
+          secondTeacherDepartmentShort: saved.departmentShort || prev.secondTeacherDepartmentShort,
+          studentName: saved.studentName || prev.studentName,
+          studentRoll: saved.studentRoll || prev.studentRoll,
+          studentGroup: saved.studentGroup || prev.studentGroup,
+          studentSection: saved.studentSection || prev.studentSection,
+          year: saved.year || prev.year,
+          term: saved.term || prev.term,
+        }))
+      }
     } catch {
       // Ignore storage read errors
+    } finally {
+      setIsDraftHydrated(true)
     }
   }, [])
+
+  useEffect(() => {
+    if (!isDraftHydrated) return
+    try {
+      sessionStorage.setItem(
+        DRAFT_SESSION_KEY,
+        JSON.stringify({ form, showSecondTeacher }),
+      )
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [isDraftHydrated, form, showSecondTeacher])
 
   useEffect(() => {
     if (!account?.name) return

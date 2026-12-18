@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDownToLine,
@@ -26,13 +26,24 @@ import {
   formatBDT,
   isCustomDeliveryOption,
   pagesToRange,
-  type PaperSize,
   type PrintOptions,
   type UploadMethod,
 } from '@/lib/print'
 import { Navbar } from '@/components/Navbar'
 import { DEFAULT_RECEIVING_PLACE_LABELS, type ReceivingPlace } from '@/lib/receiving-places'
 import { consumePendingTopsheetPdf } from '@/lib/topsheet-handoff'
+import {
+  clearPrintDraft,
+  getMemoryDraftPdf,
+  loadDraftPdf,
+  loadLastSubmittedJob,
+  loadPrintDraftForm,
+  saveDraftPdf,
+  saveLastSubmittedJob,
+  savePrintDraftForm,
+  type AppliedPromoState,
+  type SubmittedJobSummary,
+} from '@/lib/print-draft-store'
 import { useSupabaseAccount } from '@/lib/supabase/use-account'
 import { UploadZone, type UploadedPdf } from './upload-zone'
 import { PrintOptionsPanel } from './print-options-panel'
@@ -191,22 +202,128 @@ export function PrintDashboard() {
   const [promoInput, setPromoInput] = useState('')
   const [isValidatingPromo, setIsValidatingPromo] = useState(false)
   const [promoError, setPromoError] = useState<string | null>(null)
-  const [appliedPromo, setAppliedPromo] = useState<{
-    code: string
-    discountPercent: number
-    maxUsesPerUser: number | null
-    remainingUses: number | null
-  } | null>(null)
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromoState | null>(null)
+  const [lastJob, setLastJob] = useState<SubmittedJobSummary | null>(null)
 
+  const [isDraftHydrated, setIsDraftHydrated] = useState(false)
+  const fileActionVersionRef = useRef(0)
+
+  function handleFileChange(nextFile: UploadedPdf | null) {
+    fileActionVersionRef.current += 1
+    setFile(nextFile)
+    void saveDraftPdf(nextFile)
+  }
+
+  function handleDismissLastJob() {
+    setLastJob(null)
+    saveLastSubmittedJob(null)
+  }
+
+  // Restore saved draft (form selections + uploaded PDF) across route navigation & reloads
   useEffect(() => {
-    const pending = consumePendingTopsheetPdf()
-    if (!pending) return
-    setUploadMethod('DIRECT')
-    setFile(pending)
-    setSelectedPages(Array.from({ length: pending.pageCount }, (_, i) => i + 1))
-    setOptions({ ...DEFAULT_OPTIONS, paperSize: 'A4', side: 'single' })
-    setTopsheetNotice(`Loaded generated KUET topsheet "${pending.name}" — ready to print!`)
+    let active = true
+    const savedForm = loadPrintDraftForm()
+    const savedLastJob = loadLastSubmittedJob()
+    const pendingTopsheet = consumePendingTopsheetPdf()
+
+    if (savedLastJob) {
+      setLastJob(savedLastJob)
+    }
+
+    if (pendingTopsheet) {
+      fileActionVersionRef.current += 1
+      const allPages = Array.from({ length: pendingTopsheet.pageCount }, (_, i) => i + 1)
+      setUploadMethod('DIRECT')
+      setFile(pendingTopsheet)
+      setSelectedPages(allPages)
+      setOptions({ ...DEFAULT_OPTIONS, paperSize: 'A4', side: 'single' })
+      if (savedForm) {
+        setDeliveryOption(savedForm.deliveryOption)
+        setCustomDeliveryAddress(savedForm.customDeliveryAddress)
+        setPrintingNotes(savedForm.printingNotes)
+        setPromoInput(savedForm.promoInput)
+        setAppliedPromo(savedForm.appliedPromo)
+      }
+      void saveDraftPdf(pendingTopsheet)
+      setTopsheetNotice(`Loaded generated KUET topsheet "${pendingTopsheet.name}" — ready to print!`)
+      setIsDraftHydrated(true)
+      return () => {
+        active = false
+      }
+    }
+
+    if (savedForm) {
+      setUploadMethod(savedForm.uploadMethod)
+      setSelectedPages(savedForm.selectedPages)
+      setManualPageCount(savedForm.manualPageCount)
+      setDeliveryOption(savedForm.deliveryOption)
+      setCustomDeliveryAddress(savedForm.customDeliveryAddress)
+      setPrintingNotes(savedForm.printingNotes)
+      setOptions(savedForm.options)
+      setPromoInput(savedForm.promoInput)
+      setAppliedPromo(savedForm.appliedPromo)
+    }
+
+    const cachedPdf = getMemoryDraftPdf()
+    if (cachedPdf) {
+      setFile(cachedPdf)
+      if (!savedForm || savedForm.selectedPages.length === 0) {
+        setSelectedPages(Array.from({ length: cachedPdf.pageCount }, (_, i) => i + 1))
+      }
+      setIsDraftHydrated(true)
+    } else {
+      const loadVersion = fileActionVersionRef.current
+      setIsDraftHydrated(true)
+      void loadDraftPdf().then((restoredPdf) => {
+        if (!active || !restoredPdf || fileActionVersionRef.current !== loadVersion) return
+        setFile(restoredPdf)
+        setSelectedPages((prev) =>
+          prev.length > 0 && prev.every((p) => p >= 1 && p <= restoredPdf.pageCount)
+            ? prev
+            : Array.from({ length: restoredPdf.pageCount }, (_, i) => i + 1),
+        )
+      })
+    }
+
+    return () => {
+      active = false
+    }
   }, [])
+
+  // Hide a previous user's confirmation banner if a different account signs in
+  useEffect(() => {
+    if (lastJob?.userId && account?.id && lastJob.userId !== account.id) {
+      setLastJob(null)
+      saveLastSubmittedJob(null)
+    }
+  }, [account?.id, lastJob?.userId])
+
+  // Persist form draft continuously after hydration
+  useEffect(() => {
+    if (!isDraftHydrated) return
+    savePrintDraftForm({
+      uploadMethod,
+      selectedPages,
+      manualPageCount,
+      deliveryOption,
+      customDeliveryAddress,
+      printingNotes,
+      options,
+      promoInput,
+      appliedPromo,
+    })
+  }, [
+    isDraftHydrated,
+    uploadMethod,
+    selectedPages,
+    manualPageCount,
+    deliveryOption,
+    customDeliveryAddress,
+    printingNotes,
+    options,
+    promoInput,
+    appliedPromo,
+  ])
 
   useEffect(() => {
     let active = true
@@ -223,27 +340,6 @@ export function PrintDashboard() {
       active = false
     }
   }, [])
-
-  const [lastJob, setLastJob] = useState<{
-    name: string
-    total: number
-    printCost: number
-    deliveryFee: number
-    paymentMethod: 'wallet' | 'delivery'
-    token: string
-    uploadMethod: UploadMethod
-    paperSize: PaperSize
-    printSide: 'single' | 'duplex'
-    slidesPerPage: number
-    pages: number
-    copies: number
-    customerName: string
-    customerPhone: string
-    deliveryOption: string
-    deliveryAddress: string
-    deliveryNotes: string
-    jobId?: string
-  } | null>(null)
 
   const effectivePageCount =
     uploadMethod === 'DIRECT'
@@ -444,7 +540,8 @@ export function PrintDashboard() {
         throw new Error(result.error ?? 'Order submission failed. Please try again.')
       }
 
-      setLastJob({
+      const submittedSummary: SubmittedJobSummary = {
+        userId: account.id,
         name: uploadMethod === 'DIRECT' ? file?.name || 'Document' : `${uploadMethod} Order`,
         total: price.grandTotal,
         printCost: price.printCost,
@@ -463,11 +560,15 @@ export function PrintDashboard() {
         deliveryAddress: isCustomPlace ? customDeliveryAddress.trim() : '',
         deliveryNotes: printingNotes.trim(),
         jobId: result.job_id,
-      })
+      }
+      setLastJob(submittedSummary)
+      saveLastSubmittedJob(submittedSummary)
       await refresh()
 
+      fileActionVersionRef.current += 1
       setFile(null)
       setSelectedPages([])
+      setManualPageCount(1)
       setOptions(DEFAULT_OPTIONS)
       setDeliveryOption('')
       setCustomDeliveryAddress('')
@@ -475,6 +576,7 @@ export function PrintDashboard() {
       setAppliedPromo(null)
       setPromoInput('')
       setPromoError(null)
+      void clearPrintDraft()
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : 'Order submission failed.')
     } finally {
@@ -587,7 +689,7 @@ export function PrintDashboard() {
 
               <button
                 type="button"
-                onClick={() => setLastJob(null)}
+                onClick={handleDismissLastJob}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 Dismiss
@@ -691,9 +793,8 @@ export function PrintDashboard() {
               <div className="mt-5">
                 {uploadMethod === 'DIRECT' ? (
                   <UploadZone
-                    key={lastJob?.token ?? 'upload-direct'}
                     file={file}
-                    onFileChange={setFile}
+                    onFileChange={handleFileChange}
                     selectedPages={selectedPages}
                     onSelectedPagesChange={setSelectedPages}
                   />

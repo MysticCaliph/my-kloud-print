@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { pagesToRange, parsePageRange } from '@/lib/print'
@@ -16,8 +16,16 @@ const MAX_GRID_PAGES = 120
 export function PageRangePicker({ totalPages, selectedPages, onChange }: PageRangePickerProps) {
   const [rangeText, setRangeText] = useState(() => pagesToRange(selectedPages))
   const [error, setError] = useState<string | null>(null)
+  const isEditingRef = useRef(false)
   const selectedSet = new Set(selectedPages)
   const allPages = Array.from({ length: totalPages }, (_, i) => i + 1)
+
+  useEffect(() => {
+    if (!isEditingRef.current) {
+      setRangeText(pagesToRange(selectedPages))
+      setError(null)
+    }
+  }, [selectedPages])
 
   function applyPages(pages: number[]) {
     onChange(pages)
@@ -60,6 +68,12 @@ export function PageRangePicker({ totalPages, selectedPages, onChange }: PageRan
         <Input
           id="page-range"
           value={rangeText}
+          onFocus={() => {
+            isEditingRef.current = true
+          }}
+          onBlur={() => {
+            isEditingRef.current = false
+          }}
           onChange={(e) => handleRangeInput(e.target.value)}
           placeholder="e.g. 1-5, 8, 11-13"
           aria-invalid={Boolean(error)}
