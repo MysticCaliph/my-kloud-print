@@ -11,6 +11,7 @@ import {
   CircleDollarSign,
   Clock3,
   FileText,
+  MapPin,
   PackageCheck,
   Pencil,
   Phone,
@@ -384,6 +385,13 @@ export default function AdminPage() {
             >
               <Tag className="size-4" aria-hidden="true" />
               Promo Codes
+            </Link>
+            <Link
+              href="/admin/receiving-places"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-violet-300/20 bg-violet-300/10 px-3.5 text-sm font-medium text-violet-100 transition-colors hover:bg-violet-300/15"
+            >
+              <MapPin className="size-4" aria-hidden="true" />
+              Receiving Places
             </Link>
             <button
               type="button"

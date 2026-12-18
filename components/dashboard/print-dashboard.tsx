@@ -31,6 +31,7 @@ import {
   type UploadMethod,
 } from '@/lib/print'
 import { Navbar } from '@/components/Navbar'
+import { DEFAULT_RECEIVING_PLACE_LABELS, type ReceivingPlace } from '@/lib/receiving-places'
 import { consumePendingTopsheetPdf } from '@/lib/topsheet-handoff'
 import { useSupabaseAccount } from '@/lib/supabase/use-account'
 import { UploadZone, type UploadedPdf } from './upload-zone'
@@ -55,12 +56,6 @@ const DEFAULT_OPTIONS: PrintOptions = {
   slidesPerPage: 1,
   copies: 1,
 }
-
-const STANDARD_DELIVERY_OPTIONS = [
-  'Get the printed copy next class (8:00 AM - 9:40 AM)',
-  'Receive from DR MA Rashid Hall (8:00 PM - 8:30 PM)',
-  'Pick up from Laboratory School or Mohona Shop (Anytime)',
-] as const
 
 // Files larger than 4 MB bypass Vercel's 4.5 MB serverless body limit via Supabase signed upload URL.
 const DIRECT_INLINE_MAX_BYTES = 4 * 1024 * 1024
@@ -182,6 +177,9 @@ export function PrintDashboard() {
   const [selectedPages, setSelectedPages] = useState<number[]>([])
   const [manualPageCount, setManualPageCount] = useState<number>(1)
   const [deliveryOption, setDeliveryOption] = useState<string>('')
+  const [receivingPlaces, setReceivingPlaces] = useState<string[]>([
+    ...DEFAULT_RECEIVING_PLACE_LABELS,
+  ])
   const [customDeliveryAddress, setCustomDeliveryAddress] = useState<string>('')
   const [printingNotes, setPrintingNotes] = useState<string>('')
   const [options, setOptions] = useState<PrintOptions>(DEFAULT_OPTIONS)
@@ -208,6 +206,22 @@ export function PrintDashboard() {
     setSelectedPages(Array.from({ length: pending.pageCount }, (_, i) => i + 1))
     setOptions({ ...DEFAULT_OPTIONS, paperSize: 'A4', side: 'single' })
     setTopsheetNotice(`Loaded generated KUET topsheet "${pending.name}" — ready to print!`)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void fetch('/api/receiving-places')
+      .then((res) => res.json() as Promise<{ success?: boolean; places?: ReceivingPlace[] }>)
+      .then((data) => {
+        if (!active || !data.success || !Array.isArray(data.places)) return
+        setReceivingPlaces(data.places.map((p) => p.label))
+      })
+      .catch(() => {
+        // Keep default receiving places on transient network errors
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const [lastJob, setLastJob] = useState<{
@@ -776,7 +790,7 @@ export function PrintDashboard() {
                   Choose a free campus pickup/handoff point, or select custom delivery to any other place.
                 </p>
                 <div className="mt-3 grid gap-2">
-                  {STANDARD_DELIVERY_OPTIONS.map((option) => {
+                  {receivingPlaces.map((option) => {
                     const isSelected = deliveryOption === option
                     return (
                       <button

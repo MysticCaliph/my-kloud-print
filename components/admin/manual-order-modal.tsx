@@ -24,6 +24,7 @@ import {
   isCustomDeliveryOption,
   type SlidesPerPage,
 } from '@/lib/print'
+import { DEFAULT_RECEIVING_PLACE_LABELS, type ReceivingPlace } from '@/lib/receiving-places'
 
 interface ManualOrderUser {
   id: string
@@ -84,6 +85,9 @@ export function ManualOrderModal({
   const [totalPages, setTotalPages] = useState('1')
   const [copies, setCopies] = useState('1')
   const [deliveryOption, setDeliveryOption] = useState<string>('')
+  const [receivingPlaces, setReceivingPlaces] = useState<string[]>([
+    ...DEFAULT_RECEIVING_PLACE_LABELS,
+  ])
   const [deliveryAddress, setDeliveryAddress] = useState<string>('')
   const [deliveryNotes, setDeliveryNotes] = useState<string>('')
   const [jobTitle, setJobTitle] = useState('')
@@ -96,6 +100,15 @@ export function ManualOrderModal({
     const controller = new AbortController()
     setIsLoadingUsers(true)
     setUserLoadError(null)
+
+    void fetch('/api/receiving-places', { signal: controller.signal })
+      .then((res) => res.json() as Promise<{ success?: boolean; places?: ReceivingPlace[] }>)
+      .then((data) => {
+        if (data.success && Array.isArray(data.places)) {
+          setReceivingPlaces(data.places.map((p) => p.label))
+        }
+      })
+      .catch(() => {})
 
     void fetch('/api/admin/users', { signal: controller.signal })
       .then(async (response) => {
@@ -502,7 +515,11 @@ export function ManualOrderModal({
               className="h-10 rounded-lg border border-white/[0.12] bg-[#0b111b] px-3 text-sm text-slate-100 outline-none focus:border-teal-300/50"
             >
               <option value="">Select an arrangement…</option>
-              {DELIVERY_OPTIONS.map((opt) => (
+              {[
+                ...receivingPlaces,
+                'Direct Collection from Shop Counter',
+                CUSTOM_DELIVERY_OPTION,
+              ].map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

@@ -13,6 +13,7 @@ import {
   type PaperSize,
   type SlidesPerPage,
 } from '@/lib/print'
+import { DEFAULT_RECEIVING_PLACE_LABELS, type ReceivingPlace } from '@/lib/receiving-places'
 
 export interface EditableAdminOrder {
   id: string
@@ -57,6 +58,9 @@ export function EditOrderModal({
   const [totalPages, setTotalPages] = useState('1')
   const [copies, setCopies] = useState('1')
   const [deliveryOption, setDeliveryOption] = useState('Not specified (Customer skipped)')
+  const [receivingPlaces, setReceivingPlaces] = useState<string[]>([
+    ...DEFAULT_RECEIVING_PLACE_LABELS,
+  ])
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [deliveryNotes, setDeliveryNotes] = useState('')
   const [discountPercent, setDiscountPercent] = useState('0')
@@ -75,6 +79,14 @@ export function EditOrderModal({
     setDeliveryNotes(order.deliveryNotes ?? '')
     setDiscountPercent(String(order.discountPercent ?? 0))
     setError(null)
+    void fetch('/api/receiving-places')
+      .then((res) => res.json() as Promise<{ success?: boolean; places?: ReceivingPlace[] }>)
+      .then((data) => {
+        if (data.success && Array.isArray(data.places)) {
+          setReceivingPlaces(data.places.map((p) => p.label))
+        }
+      })
+      .catch(() => {})
   }, [order])
 
   if (!order) return null
@@ -157,10 +169,18 @@ export function EditOrderModal({
     }
   }
 
-  // Ensure existing custom delivery option appears in select list if not in presets
-  const optionList = DELIVERY_OPTIONS.includes(deliveryOption)
-    ? DELIVERY_OPTIONS
-    : [deliveryOption, ...DELIVERY_OPTIONS]
+  // Combine live receiving places + standard admin options + preserve order's existing value
+  const baseOptions = Array.from(
+    new Set([
+      ...receivingPlaces,
+      'Direct Collection from Shop Counter',
+      CUSTOM_DELIVERY_OPTION,
+      'Not specified (Customer skipped)',
+    ]),
+  )
+  const optionList = baseOptions.includes(deliveryOption)
+    ? baseOptions
+    : [deliveryOption, ...baseOptions]
 
   return (
     <div
