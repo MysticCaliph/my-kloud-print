@@ -42,6 +42,30 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Digital Strip';
+  src: url('/fonts/digistrip.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Digital Strip';
+  src: url('/fonts/digistrip_b.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Digital Strip';
+  src: url('/fonts/digistrip_i.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
