@@ -1,7 +1,7 @@
 export type PrintColor = 'bw'
 export type PaperSize = 'A4' | 'Legal'
 export type PrintSide = 'single' | 'duplex' | 'SINGLE' | 'DUPLEX'
-export type UploadMethod = 'DIRECT' | 'WHATSAPP' | 'TELEGRAM'
+export type UploadMethod = 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' | 'LIBRARY'
 
 export const SLIDES_PER_PAGE_OPTIONS = [1, 2, 4, 6] as const
 export type SlidesPerPage = (typeof SLIDES_PER_PAGE_OPTIONS)[number]

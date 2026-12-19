@@ -11,6 +11,10 @@ import {
 } from '@/lib/print'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import {
+  downloadTelegramFileBuffer,
+  getLecturesTelegramConfig,
+} from '@/lib/telegram-lectures'
 
 export const runtime = 'nodejs'
 
@@ -344,10 +348,14 @@ export async function POST(request: Request) {
   const pageRangeValue = form.get('pageRange') ?? form.get('selectedPageRange')
   const paperSizeValue = form.get('paperSize')
   const selectedPagesValue = form.get('selectedPages')
+  const lectureFileIdValue = form.get('lectureFileId')
   const uploadMethodRaw = (form.get('uploadMethod') as string) || 'DIRECT'
-  const uploadMethod: 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' =
-    ['WHATSAPP', 'TELEGRAM'].includes(uploadMethodRaw.toUpperCase())
-      ? (uploadMethodRaw.toUpperCase() as 'WHATSAPP' | 'TELEGRAM')
+  const normalizedUploadMethod = uploadMethodRaw.toUpperCase()
+  const uploadMethod: 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' | 'LIBRARY' =
+    normalizedUploadMethod === 'WHATSAPP' ||
+    normalizedUploadMethod === 'TELEGRAM' ||
+    normalizedUploadMethod === 'LIBRARY'
+      ? normalizedUploadMethod
       : 'DIRECT'
   const printSideRaw = (form.get('printSide') as string) || 'SINGLE'
   const printSide: 'SINGLE' | 'DUPLEX' =
@@ -402,9 +410,83 @@ export async function POST(request: Request) {
   let originalFilename = 'document.pdf'
   let originalPdfBuffer: Uint8Array | null = null
   let uploadedStoragePath: string | null = null
+  let resolvedLectureFileId: string | null = null
   let pdfActualPageCount = totalPages
 
-  if (uploadMethod === 'DIRECT') {
+  if (uploadMethod === 'LIBRARY') {
+    const candidateLectureId =
+      typeof lectureFileIdValue === 'string' ? lectureFileIdValue.trim() : ''
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    if (!candidateLectureId || !uuidRegex.test(candidateLectureId)) {
+      return jsonError('Select a valid class lecture file to print.', 400)
+    }
+
+    const { data: lectureRow, error: lectureError } = await supabaseAdmin
+      .from('lecture_files')
+      .select(
+        'id, telegram_file_id, title, original_filename, page_count, is_active, lecture_topics!inner(course_name, is_active)',
+      )
+      .eq('id', candidateLectureId)
+      .maybeSingle()
+
+    if (lectureError) {
+      console.error('Lecture lookup during submit failed:', lectureError)
+      return jsonError('Could not load the selected class lecture file.', 500)
+    }
+    const topicMeta = Array.isArray(lectureRow?.lecture_topics)
+      ? lectureRow.lecture_topics[0]
+      : lectureRow?.lecture_topics
+    if (!lectureRow || !lectureRow.is_active || !topicMeta?.is_active) {
+      return jsonError('This class lecture file is no longer available.', 404)
+    }
+
+    const lecturesConfig = await getLecturesTelegramConfig(supabaseAdmin)
+    if (!lecturesConfig.botToken) {
+      return jsonError('Class lectures Telegram bot is not configured on the server.', 503)
+    }
+
+    try {
+      const { buffer } = await downloadTelegramFileBuffer(
+        lecturesConfig.botToken,
+        lectureRow.telegram_file_id,
+      )
+      originalPdfBuffer = buffer
+    } catch (tgDownloadErr) {
+      console.error('Failed to fetch lecture PDF from Telegram during submit:', tgDownloadErr)
+      return jsonError(
+        tgDownloadErr instanceof Error
+          ? tgDownloadErr.message
+          : 'Could not retrieve the class lecture PDF from Telegram. Please try again.',
+        502,
+      )
+    }
+
+    try {
+      const pdfDoc = await PDFDocument.load(originalPdfBuffer, { ignoreEncryption: true })
+      pdfActualPageCount = pdfDoc.getPageCount()
+      if (pdfActualPageCount < 1 || pdfActualPageCount > MAX_PAGES) {
+        return jsonError(`PDF page count must be between 1 and ${MAX_PAGES}.`, 400)
+      }
+      if (lectureRow.page_count !== pdfActualPageCount) {
+        await supabaseAdmin
+          .from('lecture_files')
+          .update({ page_count: pdfActualPageCount, updated_at: new Date().toISOString() })
+          .eq('id', lectureRow.id)
+      }
+      if (totalPages > pdfActualPageCount) {
+        return jsonError('Selected pages cannot exceed the total pages in the lecture PDF.', 400)
+      }
+    } catch {
+      return jsonError('The lecture file could not be parsed as a valid PDF.', 400)
+    }
+
+    const cleanCourse = (topicMeta.course_name || 'Course').replace(/[\\/\r\n"]/g, '_').trim()
+    const cleanFile = (lectureRow.original_filename || `${lectureRow.title}.pdf`)
+      .replace(/[\\/\r\n"]/g, '_')
+      .trim()
+    originalFilename = `[${cleanCourse}] ${cleanFile}`
+    resolvedLectureFileId = lectureRow.id
+  } else if (uploadMethod === 'DIRECT') {
     const documentPageCount = parsePositiveInteger(documentPageCountValue)
 
     if (typeof storagePathValue === 'string' && storagePathValue.trim()) {
@@ -473,9 +555,11 @@ export async function POST(request: Request) {
     originalFilename = 'Sent via Telegram (01518962340)'
   }
 
-  let selectedPagesCount = totalPages
+  const hasPdfBuffer = uploadMethod === 'DIRECT' || uploadMethod === 'LIBRARY'
+
+  let selectedPagesCount = hasPdfBuffer ? pdfActualPageCount : totalPages
   let selectedPageNumbers: number[] = []
-  if (uploadMethod === 'DIRECT' && typeof selectedPagesValue === 'string') {
+  if (hasPdfBuffer && typeof selectedPagesValue === 'string') {
     try {
       const parsed: unknown = JSON.parse(selectedPagesValue)
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -492,13 +576,13 @@ export async function POST(request: Request) {
         }
       }
     } catch {
-      selectedPagesCount = totalPages
+      selectedPagesCount = pdfActualPageCount
     }
   }
 
   // If the customer selected a specific subset of pages, extract only those pages into the PDF sent to Telegram
   if (
-    uploadMethod === 'DIRECT' &&
+    hasPdfBuffer &&
     originalPdfBuffer &&
     selectedPageNumbers.length > 0 &&
     selectedPageNumbers.length < pdfActualPageCount
@@ -625,6 +709,7 @@ export async function POST(request: Request) {
         print_side: printSide,
         slides_per_page: slidesPerPage,
         upload_method: uploadMethod,
+        lecture_file_id: resolvedLectureFileId,
         copies,
         total_cost_poisha: totalCostPoisha,
         promo_code: appliedPromo?.code ?? null,
@@ -669,7 +754,7 @@ export async function POST(request: Request) {
       ? `${deliveryOption} (${deliveryAddress})`
       : deliveryOption
 
-    if (uploadMethod === 'DIRECT' && originalPdfBuffer && telegramBotToken && telegramChatId) {
+    if (hasPdfBuffer && originalPdfBuffer && telegramBotToken && telegramChatId) {
       try {
         const stampPdfBuffer = await createStampPdf({
           tokenCode,

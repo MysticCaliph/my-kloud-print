@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDownToLine,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -598,13 +599,22 @@ export function PrintDashboard() {
               Choose your document upload method, select print specifications, and arrange delivery.
             </p>
           </div>
-          <Link
-            href="/topsheet"
-            className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-primary/30 bg-primary/10 px-3.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15 sm:self-auto"
-          >
-            <FileSpreadsheet className="size-4" aria-hidden="true" />
-            Create KUET Topsheet
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <Link
+              href="/lectures"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3.5 text-sm font-medium text-cyan-200 transition-colors hover:bg-cyan-400/15"
+            >
+              <BookOpen className="size-4" aria-hidden="true" />
+              Class Lectures
+            </Link>
+            <Link
+              href="/topsheet"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15"
+            >
+              <FileSpreadsheet className="size-4" aria-hidden="true" />
+              Create KUET Topsheet
+            </Link>
+          </div>
         </div>
 
         {topsheetNotice && (

@@ -6,6 +6,7 @@ import { Fragment } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronDown,
   CircleDollarSign,
@@ -31,7 +32,7 @@ import { cn } from '@/lib/utils'
 
 type OrderStatus = 'PENDING' | 'PRINTED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
 type PrintSide = 'SINGLE' | 'DUPLEX'
-type UploadMethod = 'DIRECT' | 'WHATSAPP' | 'TELEGRAM'
+type UploadMethod = 'DIRECT' | 'WHATSAPP' | 'TELEGRAM' | 'LIBRARY'
 type PaperSize = 'A4' | 'Legal'
 
 interface PrintOrder {
@@ -393,6 +394,13 @@ export default function AdminPage() {
               <MapPin className="size-4" aria-hidden="true" />
               Receiving Places
             </Link>
+            <Link
+              href="/admin/lectures"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-3.5 text-sm font-medium text-cyan-100 transition-colors hover:bg-cyan-300/15"
+            >
+              <BookOpen className="size-4" aria-hidden="true" />
+              Class Lectures
+            </Link>
             <button
               type="button"
               onClick={() => {
@@ -599,7 +607,9 @@ export default function AdminPage() {
                               ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                               : order.uploadMethod === 'TELEGRAM'
                                 ? 'border border-sky-500/30 bg-sky-500/10 text-sky-300'
-                                : 'border border-teal-500/30 bg-teal-500/10 text-teal-300',
+                                : order.uploadMethod === 'LIBRARY'
+                                  ? 'border border-cyan-400/30 bg-cyan-400/10 text-cyan-200'
+                                  : 'border border-teal-500/30 bg-teal-500/10 text-teal-300',
                           )}
                         >
                           {order.uploadMethod}
