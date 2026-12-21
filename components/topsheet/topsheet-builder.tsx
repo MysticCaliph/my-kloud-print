@@ -171,7 +171,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   ['Roll No.', data.studentRoll],
                   ['Group No.', data.studentGroup],
                   ['Year', data.year],
-                  ['Semester', data.term],
+                  ['Term', data.term],
                 ].map(([label, value]) => (
                   <div key={label} className="grid grid-cols-[54px_8px_1fr] items-baseline sm:grid-cols-[60px_8px_1fr]">
                     <span className="whitespace-nowrap">{label}</span>
@@ -295,7 +295,7 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                     ['Name', data.studentName, true],
                     ['Roll', data.studentRoll, true],
                     ['Year', data.year, false],
-                    ['Semester', data.term, false],
+                    ['Term', data.term, false],
                     ...(data.studentSection ? [['Section', data.studentSection, false]] : []),
                     ...(data.studentGroup ? [['Group', data.studentGroup, false]] : []),
                   ].map(([label, value, isBold]) => (
@@ -904,7 +904,7 @@ export function TopsheetBuilder() {
                   </label>
 
                   <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                    <span>Semester</span>
+                    <span>Term</span>
                     <select
                       value={form.term}
                       onChange={(e) => updateField('term', e.target.value)}

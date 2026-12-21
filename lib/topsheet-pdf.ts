@@ -584,7 +584,7 @@ async function drawSessionalReportPdf(
     ['Roll No.', cleanText(data.studentRoll, isCustomUnicode)],
     ['Group No.', cleanText(data.studentGroup, isCustomUnicode)],
     ['Year', cleanText(data.year, isCustomUnicode)],
-    ['Semester', cleanText(data.term, isCustomUnicode)],
+    ['Term', cleanText(data.term, isCustomUnicode)],
   ]
 
   rightRows.forEach(([label, val], i) => {
@@ -619,7 +619,7 @@ async function drawSessionalReportPdf(
     }
   })
 
-  // Bottom-left: Date of Performance & Date of Submission strictly aligned with Year & Semester
+  // Bottom-left: Date of Performance & Date of Submission strictly aligned with Year & Term
   const leftColonX = marginLeft + 114
   const leftValX = leftColonX + 10
   const perfY = rightStartY - 3 * rowGap
@@ -905,7 +905,7 @@ async function drawAssignmentCoverPdf(
     ['Name', cleanText(data.studentName, isCustomUnicode), true],
     ['Roll', cleanText(data.studentRoll, isCustomUnicode), true],
     ['Year', cleanText(data.year, isCustomUnicode), false],
-    ['Semester', cleanText(data.term, isCustomUnicode), false],
+    ['Term', cleanText(data.term, isCustomUnicode), false],
   ]
   if (data.studentSection.trim()) {
     studentRows.push(['Section', cleanText(data.studentSection, isCustomUnicode), false])
