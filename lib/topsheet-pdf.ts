@@ -67,6 +67,7 @@ interface EmbeddedSerifFonts {
   bold: PDFFont
   universityTitle: PDFFont
   cabinSketchAmpersand: PDFFont
+  handwriting: PDFFont
   isCustomUnicode: boolean
 }
 
@@ -150,12 +151,14 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
   let bold: PDFFont
   let isCustomUnicode = false
 
-  const [regularBytes, boldBytes, sketchBytes, cabinSketchBytes] = await Promise.all([
-    fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
-    fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
-    fetchPublicAsset('/fonts/Sketch_Chalk.otf'),
-    fetchPublicAsset('/fonts/CabinSketch-Regular.ttf'),
-  ])
+  const [regularBytes, boldBytes, sketchBytes, cabinSketchBytes, digistripBytes] =
+    await Promise.all([
+      fetchPublicAsset('/fonts/DejaVuSerif.ttf'),
+      fetchPublicAsset('/fonts/DejaVuSerif-Bold.ttf'),
+      fetchPublicAsset('/fonts/Sketch_Chalk.otf'),
+      fetchPublicAsset('/fonts/CabinSketch-Regular.ttf'),
+      fetchPublicAsset('/fonts/digistrip.ttf'),
+    ])
 
   try {
     if (regularBytes && boldBytes) {
@@ -194,11 +197,21 @@ async function embedClassySerifFonts(pdfDoc: PDFDocument): Promise<EmbeddedSerif
     cabinSketchAmpersand = await pdfDoc.embedFont(StandardFonts.TimesRoman)
   }
 
+  let handwriting = regular
+  if (digistripBytes) {
+    try {
+      handwriting = await pdfDoc.embedFont(digistripBytes, { subset: true })
+    } catch {
+      handwriting = regular
+    }
+  }
+
   return {
     regular,
     bold,
     universityTitle,
     cabinSketchAmpersand,
+    handwriting,
     isCustomUnicode,
   }
 }
@@ -261,7 +274,8 @@ async function drawSessionalReportPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, universityTitle, cabinSketchAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, cabinSketchAmpersand, handwriting, isCustomUnicode } =
+    fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 64
@@ -383,7 +397,7 @@ async function drawSessionalReportPdf(
     let courseValSize = fieldSize
     while (
       courseValSize > 8 &&
-      bold.widthOfTextAtSize(courseNoVal, courseValSize) > courseValMaxW
+      handwriting.widthOfTextAtSize(courseNoVal, courseValSize) > courseValMaxW
     ) {
       courseValSize -= 0.4
     }
@@ -391,7 +405,7 @@ async function drawSessionalReportPdf(
       x: courseLineStartX + 4,
       y: y + 0.5,
       size: courseValSize,
-      font: bold,
+      font: handwriting,
       color: black,
     })
   }
@@ -422,7 +436,7 @@ async function drawSessionalReportPdf(
       x: expNoLineStartX + 6,
       y: y + 0.5,
       size: fieldSize,
-      font: bold,
+      font: handwriting,
       color: black,
     })
   }
@@ -463,7 +477,7 @@ async function drawSessionalReportPdf(
     let idx = 0
     while (idx < words.length) {
       const candidate = firstLine ? `${firstLine} ${words[idx]}` : words[idx]
-      if (bold.widthOfTextAtSize(candidate, fieldSize) <= expNameLine1Width - 8) {
+      if (handwriting.widthOfTextAtSize(candidate, fieldSize) <= expNameLine1Width - 8) {
         firstLine = candidate
         idx++
       } else {
@@ -478,7 +492,7 @@ async function drawSessionalReportPdf(
       x: expNameLine1StartX + 5,
       y: y + 0.5,
       size: fieldSize,
-      font: bold,
+      font: handwriting,
       color: black,
     })
 
@@ -486,7 +500,7 @@ async function drawSessionalReportPdf(
       const remainder = words.slice(idx).join(' ')
       const wrappedRest = wrapText(
         remainder,
-        bold,
+        handwriting,
         fieldSize,
         contentWidth - 8,
         isCustomUnicode,
@@ -496,7 +510,7 @@ async function drawSessionalReportPdf(
           x: marginLeft + 4,
           y: line2Y + 0.5,
           size: fieldSize,
-          font: bold,
+          font: handwriting,
           color: black,
         })
       }
@@ -559,14 +573,14 @@ async function drawSessionalReportPdf(
     if (val) {
       const maxValW = marginRight - rightValX
       let valSize = metaSize
-      while (valSize > 8 && bold.widthOfTextAtSize(val, valSize) > maxValW) {
+      while (valSize > 8 && handwriting.widthOfTextAtSize(val, valSize) > maxValW) {
         valSize -= 0.4
       }
       page.drawText(val, {
         x: rightValX,
         y: rowY,
         size: valSize,
-        font: bold,
+        font: handwriting,
         color: black,
       })
     }
@@ -605,7 +619,7 @@ async function drawSessionalReportPdf(
         x: leftValX,
         y: rowY,
         size: metaSize,
-        font: bold,
+        font: handwriting,
         color: black,
       })
     }
@@ -620,7 +634,8 @@ async function drawAssignmentCoverPdf(
   kuetLogoBytes: Uint8Array | null,
 ) {
   const { width, height } = page.getSize() // 595.28 x 841.89 (A4)
-  const { regular, bold, universityTitle, cabinSketchAmpersand, isCustomUnicode } = fonts
+  const { regular, bold, universityTitle, cabinSketchAmpersand, handwriting, isCustomUnicode } =
+    fonts
   const black = rgb(0, 0, 0)
 
   const marginLeft = 66
@@ -714,13 +729,13 @@ async function drawAssignmentCoverPdf(
 
     if (value) {
       const availW = marginRight - detailValX
-      const wrapped = wrapText(value, regular, detailSize, availW, isCustomUnicode)
+      const wrapped = wrapText(value, handwriting, detailSize - 0.5, availW, isCustomUnicode)
       if (wrapped.length > 0) {
         page.drawText(wrapped[0], {
           x: detailValX,
           y,
-          size: detailSize,
-          font: regular,
+          size: detailSize - 0.5,
+          font: handwriting,
           color: black,
         })
         for (let i = 1; i < Math.min(wrapped.length, 3); i++) {
@@ -728,8 +743,8 @@ async function drawAssignmentCoverPdf(
           page.drawText(wrapped[i], {
             x: detailValX,
             y,
-            size: detailSize,
-            font: regular,
+            size: detailSize - 0.5,
+            font: handwriting,
             color: black,
           })
         }
@@ -779,12 +794,12 @@ async function drawAssignmentCoverPdf(
   const drawTeacherBlock = (name: string, designation: string, deptShort: string) => {
     const cleanName = cleanText(name, isCustomUnicode)
     if (!cleanName) return
-    for (const line of wrapText(cleanName, bold, cellBodySize, cellMaxW, isCustomUnicode)) {
+    for (const line of wrapText(cleanName, handwriting, cellBodySize - 0.5, cellMaxW, isCustomUnicode)) {
       page.drawText(line, {
         x: marginLeft + cellPad,
         y: leftY,
-        size: cellBodySize,
-        font: bold,
+        size: cellBodySize - 0.5,
+        font: handwriting,
         color: black,
       })
       leftY -= 16
@@ -794,19 +809,19 @@ async function drawAssignmentCoverPdf(
       page.drawText(cleanDesig, {
         x: marginLeft + cellPad,
         y: leftY,
-        size: cellBodySize - 0.5,
-        font: regular,
+        size: cellBodySize - 0.8,
+        font: handwriting,
         color: black,
       })
       leftY -= 15.5
     }
     const teacherDept = formatDepartmentHeading(deptShort)
-    for (const line of wrapText(teacherDept, regular, cellBodySize - 0.8, cellMaxW, isCustomUnicode)) {
+    for (const line of wrapText(teacherDept, handwriting, cellBodySize - 1, cellMaxW, isCustomUnicode)) {
       page.drawText(line, {
         x: marginLeft + cellPad,
         y: leftY,
-        size: cellBodySize - 0.8,
-        font: regular,
+        size: cellBodySize - 1,
+        font: handwriting,
         color: black,
       })
       leftY -= 15
@@ -846,20 +861,20 @@ async function drawAssignmentCoverPdf(
   })
   rightY -= 24
 
-  const studentRows: [string, string, boolean][] = [
-    ['Name', cleanText(data.studentName, isCustomUnicode), true],
-    ['Roll', cleanText(data.studentRoll, isCustomUnicode), true],
-    ['Year', cleanText(data.year, isCustomUnicode), false],
-    ['Term', cleanText(data.term, isCustomUnicode), false],
+  const studentRows: [string, string][] = [
+    ['Name', cleanText(data.studentName, isCustomUnicode)],
+    ['Roll', cleanText(data.studentRoll, isCustomUnicode)],
+    ['Year', cleanText(data.year, isCustomUnicode)],
+    ['Term', cleanText(data.term, isCustomUnicode)],
   ]
   if (data.studentSection.trim()) {
-    studentRows.push(['Section', cleanText(data.studentSection, isCustomUnicode), false])
+    studentRows.push(['Section', cleanText(data.studentSection, isCustomUnicode)])
   }
   if (data.studentGroup.trim()) {
-    studentRows.push(['Group', cleanText(data.studentGroup, isCustomUnicode), false])
+    studentRows.push(['Group', cleanText(data.studentGroup, isCustomUnicode)])
   }
 
-  for (const [label, val, isBoldVal] of studentRows) {
+  for (const [label, val] of studentRows) {
     if (rightY < tableBottomY + 34) break
     page.drawText(label, {
       x: rightX,
@@ -876,14 +891,14 @@ async function drawAssignmentCoverPdf(
       color: black,
     })
     if (val) {
-      const valFont = isBoldVal ? bold : regular
-      const wrappedVal = wrapText(val, valFont, cellBodySize, rightValMaxW, isCustomUnicode)
+      const valSize = cellBodySize - 0.6
+      const wrappedVal = wrapText(val, handwriting, valSize, rightValMaxW, isCustomUnicode)
       if (wrappedVal.length > 0) {
         page.drawText(wrappedVal[0], {
           x: rightValX,
           y: rightY,
-          size: cellBodySize,
-          font: valFont,
+          size: valSize,
+          font: handwriting,
           color: black,
         })
         for (let i = 1; i < Math.min(wrappedVal.length, 2); i++) {
@@ -891,8 +906,8 @@ async function drawAssignmentCoverPdf(
           page.drawText(wrappedVal[i], {
             x: rightValX,
             y: rightY,
-            size: cellBodySize,
-            font: valFont,
+            size: valSize,
+            font: handwriting,
             color: black,
           })
         }

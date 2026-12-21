@@ -105,7 +105,10 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 <span className="truncate">{deptHeading}</span>
                 <div className="flex shrink-0 items-baseline gap-1">
                   <span>Course No.</span>
-                  <span className="inline-block min-w-[60px] border-b border-black px-1 font-bold sm:min-w-[74px]">
+                  <span
+                    className="inline-block min-w-[60px] border-b border-black px-1 sm:min-w-[74px]"
+                    style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                  >
                     {data.courseNo || '\u00A0'}
                   </span>
                 </div>
@@ -113,7 +116,10 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
 
               <div className="flex items-baseline gap-1.5">
                 <span className="shrink-0">Experiment No.</span>
-                <span className="inline-block w-[46%] border-b border-black px-1 font-bold">
+                <span
+                  className="inline-block w-[46%] border-b border-black px-1"
+                  style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                >
                   {data.experimentNo || '\u00A0'}
                 </span>
               </div>
@@ -121,7 +127,10 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
               <div className="space-y-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="shrink-0">Name of the Experiment</span>
-                  <span className="min-w-0 flex-1 truncate border-b border-black px-1 font-bold">
+                  <span
+                    className="min-w-0 flex-1 truncate border-b border-black px-1"
+                    style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                  >
                     {data.experimentName || '\u00A0'}
                   </span>
                 </div>
@@ -146,7 +155,12 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   <div key={label} className="grid grid-cols-[96px_8px_1fr] items-baseline sm:grid-cols-[106px_8px_1fr]">
                     <span className="whitespace-nowrap">{label}</span>
                     <span>:</span>
-                    <span className="truncate font-bold">{val}</span>
+                    <span
+                      className="truncate"
+                      style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                    >
+                      {val}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -162,7 +176,12 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                   <div key={label} className="grid grid-cols-[54px_8px_1fr] items-baseline sm:grid-cols-[60px_8px_1fr]">
                     <span className="whitespace-nowrap">{label}</span>
                     <span>:</span>
-                    <span className="truncate font-bold">{value}</span>
+                    <span
+                      className="truncate"
+                      style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                    >
+                      {value}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -215,7 +234,12 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 <div key={label} className="grid grid-cols-[94px_8px_1fr] items-baseline sm:grid-cols-[106px_8px_1fr]">
                   <span className="whitespace-nowrap">{label}</span>
                   <span>:</span>
-                  <span className="line-clamp-2">{val}</span>
+                  <span
+                    className="line-clamp-2"
+                    style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                  >
+                    {val}
+                  </span>
                 </div>
               ))}
             </div>
@@ -226,17 +250,33 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 <p className="font-bold sm:text-[11px]">Submitted To:</p>
                 {data.teacherName && (
                   <div className="mt-2 leading-snug">
-                    <p className="font-bold">{data.teacherName}</p>
-                    {data.teacherDesignation && <p>{data.teacherDesignation}</p>}
-                    <p>{teacherDeptHeading}</p>
+                    <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                      {data.teacherName}
+                    </p>
+                    {data.teacherDesignation && (
+                      <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                        {data.teacherDesignation}
+                      </p>
+                    )}
+                    <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                      {teacherDeptHeading}
+                    </p>
                     <p>KUET, Khulna</p>
                   </div>
                 )}
                 {data.secondTeacherName && (
                   <div className="mt-2.5 leading-snug">
-                    <p className="font-bold">{data.secondTeacherName}</p>
-                    {data.secondTeacherDesignation && <p>{data.secondTeacherDesignation}</p>}
-                    <p>{secondTeacherDeptHeading}</p>
+                    <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                      {data.secondTeacherName}
+                    </p>
+                    {data.secondTeacherDesignation && (
+                      <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                        {data.secondTeacherDesignation}
+                      </p>
+                    )}
+                    <p style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}>
+                      {secondTeacherDeptHeading}
+                    </p>
                     <p>KUET, Khulna</p>
                   </div>
                 )}
@@ -246,20 +286,23 @@ function LiveA4Preview({ data }: { data: TopsheetFormData }) {
                 <p className="font-bold sm:text-[11px]">Submitted By:</p>
                 <div className="mt-2 space-y-1">
                   {[
-                    ['Name', data.studentName, true],
-                    ['Roll', data.studentRoll, true],
-                    ['Year', data.year, false],
-                    ['Term', data.term, false],
-                    ...(data.studentSection ? [['Section', data.studentSection, false]] : []),
-                    ...(data.studentGroup ? [['Group', data.studentGroup, false]] : []),
-                  ].map(([label, value, isBold]) => (
+                    ['Name', data.studentName],
+                    ['Roll', data.studentRoll],
+                    ['Year', data.year],
+                    ['Term', data.term],
+                    ...(data.studentSection ? [['Section', data.studentSection]] : []),
+                    ...(data.studentGroup ? [['Group', data.studentGroup]] : []),
+                  ].map(([label, value]) => (
                     <div
                       key={String(label)}
                       className="grid grid-cols-[48px_8px_1fr] items-baseline sm:grid-cols-[54px_8px_1fr]"
                     >
                       <span className="whitespace-nowrap">{String(label)}</span>
                       <span>:</span>
-                      <span className={cn('break-words', isBold && 'font-bold')}>
+                      <span
+                        className="break-words"
+                        style={{ fontFamily: '"Digital Strip", "DejaVu Serif", serif' }}
+                      >
                         {String(value)}
                       </span>
                     </div>
