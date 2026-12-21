@@ -183,6 +183,7 @@ export default function AdminPage() {
   const [manualOrderNotice, setManualOrderNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
 
   const fetchPrintJobs = useCallback(async () => {
     try {
@@ -325,6 +326,65 @@ export default function AdminPage() {
       }),
     [ordersByDate],
   )
+
+  // Drop selected IDs that no longer exist after a refresh
+  useEffect(() => {
+    const validIds = new Set(orders.map((order) => order.id))
+    setSelectedOrderIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [orders])
+
+  const selectedIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
+
+  const selectedOrders = useMemo(() => {
+    const byId = new Map(orders.map((order) => [order.id, order]))
+    return selectedOrderIds
+      .map((id) => byId.get(id))
+      .filter((order): order is PrintOrder => Boolean(order))
+  }, [orders, selectedOrderIds])
+
+  const selectedTotalBDT = useMemo(
+    () => selectedOrders.reduce((sum, order) => sum + order.total, 0),
+    [selectedOrders],
+  )
+
+  const allVisibleSelected =
+    visibleOrders.length > 0 && visibleOrders.every((order) => selectedIdSet.has(order.id))
+
+  function toggleOrderSelection(orderId: string) {
+    setSelectedOrderIds((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId],
+    )
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleOrders.map((order) => order.id))
+      setSelectedOrderIds((prev) => prev.filter((id) => !visibleSet.has(id)))
+    } else {
+      setSelectedOrderIds((prev) => {
+        const next = [...prev]
+        const existing = new Set(prev)
+        for (const order of visibleOrders) {
+          if (!existing.has(order.id)) {
+            next.push(order.id)
+          }
+        }
+        return next
+      })
+    }
+  }
+
+  function handleDownloadCombinedStamp() {
+    if (selectedOrderIds.length === 0) return
+    const url =
+      selectedOrderIds.length === 1
+        ? `/api/print/stamp?id=${encodeURIComponent(selectedOrderIds[0])}`
+        : `/api/print/stamp?ids=${encodeURIComponent(selectedOrderIds.join(','))}`
+    window.open(url, '_blank')
+  }
 
   async function handleStatusUpdate(jobId: string, newStatus: string) {
     setUpdatingOrderId(jobId)
@@ -530,10 +590,55 @@ export default function AdminPage() {
             </p>
           )}
 
+          {selectedOrderIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-teal-300/20 bg-teal-300/[0.06] px-5 py-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-teal-100">
+                <span className="inline-flex items-center rounded-md border border-teal-300/30 bg-teal-300/15 px-2 py-0.5 font-semibold text-teal-200">
+                  {selectedOrderIds.length} {selectedOrderIds.length === 1 ? 'order' : 'orders'} selected
+                </span>
+                <span className="text-slate-300">
+                  Combined total:{' '}
+                  <strong className="font-mono font-semibold text-white">
+                    {formatBDT(selectedTotalBDT)}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadCombinedStamp}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-teal-300/35 bg-teal-300/15 px-3.5 text-xs font-semibold text-teal-100 transition-colors hover:border-teal-300/60 hover:bg-teal-300/25"
+                >
+                  <ArrowDownToLine className="size-3.5" aria-hidden="true" />
+                  {selectedOrderIds.length === 1
+                    ? 'Download PDF Stamp'
+                    : `Download Combined Stamp (${selectedOrderIds.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderIds([])}
+                  className="inline-flex h-9 items-center rounded-lg border border-white/[0.09] bg-[#0b111b] px-3 text-xs font-medium text-slate-400 transition-colors hover:border-white/20 hover:text-slate-200"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] border-collapse text-left">
+            <table className="w-full min-w-[1160px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-white/[0.07] bg-white/[0.015]">
+                  <th scope="col" className="w-11 py-3.5 pl-5 pr-2">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      disabled={visibleOrders.length === 0}
+                      aria-label="Select all visible orders for combined stamp"
+                      className="size-4 cursor-pointer rounded border-white/20 bg-[#0b111b] accent-teal-400"
+                    />
+                  </th>
                   {['ORDER TOKEN', 'CUSTOMER INFO', 'DOCUMENT SPECS', 'TOTAL PRICE', 'STATUS', 'ACTIONS'].map(
                     (heading) => (
                       <th
@@ -550,7 +655,7 @@ export default function AdminPage() {
               <tbody className="divide-y divide-white/[0.055]">
                 {isLoading && (
                   <tr>
-                    <td colSpan={6} className="px-5 py-16 text-center text-sm text-slate-400">
+                    <td colSpan={7} className="px-5 py-16 text-center text-sm text-slate-400">
                       Loading print jobs…
                     </td>
                   </tr>
@@ -574,7 +679,7 @@ export default function AdminPage() {
                         className="sticky top-[68px] z-20 bg-[#151e2b]"
                       >
                         <th
-                          colSpan={6}
+                          colSpan={7}
                           scope="rowgroup"
                           className="border-y border-white/[0.08] px-5 pt-3 pb-5 text-left text-xs font-semibold text-slate-200 shadow-sm"
                         >
@@ -583,6 +688,7 @@ export default function AdminPage() {
                         </th>
                       </tr>
                       {groupOrders.map((order) => {
+                  const isSelected = selectedIdSet.has(order.id)
                   const statusActions =
                     order.status === 'PENDING'
                       ? [
@@ -595,7 +701,22 @@ export default function AdminPage() {
                           ? [{ value: 'DELIVERED', label: 'Mark Delivered' }]
                           : []
                   return (
-                    <tr key={order.token} className="transition-colors hover:bg-white/[0.018]">
+                    <tr
+                      key={order.token}
+                      className={cn(
+                        'transition-colors hover:bg-white/[0.018]',
+                        isSelected && 'bg-teal-300/[0.04]',
+                      )}
+                    >
+                      <td className="w-11 py-4 pl-5 pr-2 align-middle">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleOrderSelection(order.id)}
+                          aria-label={`Select order ${order.token}`}
+                          className="size-4 cursor-pointer rounded border-white/20 bg-[#0b111b] accent-teal-400"
+                        />
+                      </td>
                       <td className="px-5 py-4 align-middle">
                         <span className="inline-flex rounded-md border border-white/[0.09] bg-[#0b111b] px-2.5 py-1.5 font-mono text-xs font-medium tracking-wide text-teal-200">
                           {order.token}
@@ -777,7 +898,7 @@ export default function AdminPage() {
                 })}
                 {!isLoading && !loadError && visibleOrders.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-5 py-16 text-center">
+                    <td colSpan={7} className="px-5 py-16 text-center">
                       <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-white/[0.04] text-slate-500">
                         <Search className="size-5" aria-hidden="true" />
                       </div>

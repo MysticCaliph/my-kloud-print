@@ -1,4 +1,12 @@
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFImage } from 'pdf-lib'
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from 'pdf-lib'
 import QRCode from 'qrcode'
 import {
   calculateDeliveryFeePoisha,
@@ -31,6 +39,7 @@ export interface OfficialReceiptData {
   job_title?: string
   print_type?: string
   logo_bytes?: Uint8Array
+  seal_bytes?: Uint8Array
 }
 
 const MONTH_NAMES = [
@@ -141,6 +150,24 @@ async function resolveLogoBytes(provided?: Uint8Array): Promise<Uint8Array | nul
   return null
 }
 
+async function resolveSealBytes(provided?: Uint8Array): Promise<Uint8Array | null> {
+  if (provided && provided.byteLength > 0) {
+    return provided
+  }
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    try {
+      const res = await fetch('/paid-seal-watermark.png')
+      if (res.ok) {
+        const buf = await res.arrayBuffer()
+        if (buf.byteLength > 0) return new Uint8Array(buf)
+      }
+    } catch {
+      // Ignore and fall back to vector watermark seal
+    }
+  }
+  return null
+}
+
 async function embedLogoImage(pdfDoc: PDFDocument, bytes: Uint8Array | null): Promise<PDFImage | null> {
   if (!bytes || bytes.byteLength < 4) return null
   try {
@@ -160,131 +187,31 @@ async function embedLogoImage(pdfDoc: PDFDocument, bytes: Uint8Array | null): Pr
   }
 }
 
-export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.create()
-  const width = 380
-  const height = 720
-  const page = pdfDoc.addPage([width, height])
+interface ComputedOrderBreakdown {
+  customerName: string
+  customerPhone: string
+  tokenDisplay: string
+  uploadMethodDisplay: string
+  paperAndSideDisplay: string
+  pagesAndCopiesDisplay: string
+  totalPagesVal: number
+  copiesVal: number
+  effectiveOrderAmountPoisha: number
+  discountPoisha: number
+  effectiveDeliveryPoisha: number
+  totalPoisha: number
+  orderAmountTk: string
+  discountTk: string
+  deliveryFeeTk: string
+  totalTk: string
+  formattedOrderDate: string
+  deliveryPlaceDisplay: string
+  printingNotesDisplay: string
+  promoCode: string | null
+  discountPercent: number
+}
 
-  const courier = await pdfDoc.embedFont(StandardFonts.Courier)
-  const courierBold = await pdfDoc.embedFont(StandardFonts.CourierBold)
-
-  const black = rgb(0, 0, 0)
-  const darkGray = rgb(0.18, 0.18, 0.18)
-  const white = rgb(1, 1, 1)
-
-  // Clean white receipt slip background
-  page.drawRectangle({
-    x: 0,
-    y: 0,
-    width,
-    height,
-    color: white,
-  })
-
-  // Outer receipt slip border
-  page.drawRectangle({
-    x: 10,
-    y: 10,
-    width: width - 20,
-    height: height - 20,
-    borderColor: black,
-    borderWidth: 0.8,
-  })
-
-  const marginLeft = 24
-  const marginRight = width - 24
-  const midX = 176
-
-  const drawDashedHLine = (yPos: number, thickness = 0.85) => {
-    page.drawLine({
-      start: { x: marginLeft, y: yPos },
-      end: { x: marginRight, y: yPos },
-      thickness,
-      color: black,
-      dashArray: [3, 3],
-    })
-  }
-
-  const drawDashedVLine = (yTop: number, yBottom: number) => {
-    page.drawLine({
-      start: { x: midX, y: yTop },
-      end: { x: midX, y: yBottom },
-      thickness: 0.8,
-      color: black,
-      dashArray: [3, 3],
-    })
-  }
-
-  // 1. Top-Right Header with Logo & Bold PrintKloud Branding
-  const logoBytes = await resolveLogoBytes(data.logo_bytes)
-  const logoImage = await embedLogoImage(pdfDoc, logoBytes)
-
-  const logoSize = 34
-  const logoX = marginRight - logoSize
-  const logoY = height - 52
-
-  if (logoImage) {
-    page.drawImage(logoImage, {
-      x: logoX,
-      y: logoY,
-      width: logoSize,
-      height: logoSize,
-    })
-  } else {
-    page.drawCircle({
-      x: logoX + logoSize / 2,
-      y: logoY + logoSize / 2,
-      size: logoSize / 2 - 1,
-      borderColor: black,
-      borderWidth: 1.2,
-    })
-    const pkFallback = 'PK'
-    const pkWidth = courierBold.widthOfTextAtSize(pkFallback, 11)
-    page.drawText(pkFallback, {
-      x: logoX + (logoSize - pkWidth) / 2,
-      y: logoY + 12,
-      size: 11,
-      font: courierBold,
-      color: black,
-    })
-  }
-
-  const brandText = 'PrintKloud'
-  const brandSize = 15.5
-  const brandWidth = courierBold.widthOfTextAtSize(brandText, brandSize)
-  page.drawText(brandText, {
-    x: logoX - brandWidth - 8,
-    y: logoY + 17,
-    size: brandSize,
-    font: courierBold,
-    color: black,
-  })
-
-  const brandSubText = 'printkloud.me'
-  const brandSubSize = 7.8
-  const brandSubWidth = courier.widthOfTextAtSize(brandSubText, brandSubSize)
-  page.drawText(brandSubText, {
-    x: logoX - brandSubWidth - 8,
-    y: logoY + 5,
-    size: brandSubSize,
-    font: courier,
-    color: darkGray,
-  })
-
-  // 2. Centered Title: RECEIPT
-  const receiptTitle = 'RECEIPT'
-  const receiptTitleSize = 14.5
-  const receiptTitleWidth = courierBold.widthOfTextAtSize(receiptTitle, receiptTitleSize)
-  page.drawText(receiptTitle, {
-    x: (width - receiptTitleWidth) / 2,
-    y: height - 74,
-    size: receiptTitleSize,
-    font: courierBold,
-    color: black,
-  })
-
-  // Prepare formatted fields
+function computeOrderBreakdown(data: OfficialReceiptData): ComputedOrderBreakdown {
   const { name: customerName, phone: customerPhone } = parseCustomerFields(data)
   const tokenDisplay = data.order_token || 'N/A'
   const uploadMethodDisplay =
@@ -331,32 +258,391 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
     totalPoisha + discountPoisha - effectiveDeliveryPoisha,
   )
 
-  const orderAmountTk = (effectiveOrderAmountPoisha / 100).toFixed(2)
-  const discountTk = (discountPoisha / 100).toFixed(2)
-  const deliveryFeeTk = (effectiveDeliveryPoisha / 100).toFixed(2)
-  const totalTk = (totalPoisha / 100).toFixed(2)
+  return {
+    customerName,
+    customerPhone,
+    tokenDisplay,
+    uploadMethodDisplay,
+    paperAndSideDisplay,
+    pagesAndCopiesDisplay,
+    totalPagesVal,
+    copiesVal,
+    effectiveOrderAmountPoisha,
+    discountPoisha,
+    effectiveDeliveryPoisha,
+    totalPoisha,
+    orderAmountTk: (effectiveOrderAmountPoisha / 100).toFixed(2),
+    discountTk: (discountPoisha / 100).toFixed(2),
+    deliveryFeeTk: (effectiveDeliveryPoisha / 100).toFixed(2),
+    totalTk: (totalPoisha / 100).toFixed(2),
+    formattedOrderDate: formatReceiptDate(data.created_at),
+    deliveryPlaceDisplay:
+      data.delivery_address?.trim() || data.delivery_option?.trim() || 'Standard / Counter',
+    printingNotesDisplay: data.delivery_notes?.trim() || '',
+    promoCode: data.promo_code?.trim() || null,
+    discountPercent: Number(data.discount_percent ?? 0),
+  }
+}
 
-  const formattedOrderDate = formatReceiptDate(data.created_at)
+function fitTextToWidth(val: string, font: PDFFont, size: number, maxW: number): string {
+  const clean = val.replace(/[\r\n]+/g, ' ').trim()
+  if (font.widthOfTextAtSize(clean, size) <= maxW) return clean
+  const ellipsis = '...'
+  let trimmed = clean
+  while (trimmed.length > 1 && font.widthOfTextAtSize(`${trimmed}${ellipsis}`, size) > maxW) {
+    trimmed = trimmed.slice(0, -1)
+  }
+  return `${trimmed}${ellipsis}`
+}
 
-  const deliveryPlaceDisplay =
-    data.delivery_address?.trim() ||
-    data.delivery_option?.trim() ||
-    'Standard / Counter'
+async function drawReceiptChrome({
+  pdfDoc,
+  page,
+  width,
+  height,
+  marginLeft,
+  marginRight,
+  footerLineY,
+  estimatedTableBottomY,
+  titleText,
+  qrPayload,
+  logoBytesInput,
+  sealBytesInput,
+  courier,
+  courierBold,
+}: {
+  pdfDoc: PDFDocument
+  page: PDFPage
+  width: number
+  height: number
+  marginLeft: number
+  marginRight: number
+  footerLineY: number
+  estimatedTableBottomY: number
+  titleText: string
+  qrPayload: string
+  logoBytesInput?: Uint8Array
+  sealBytesInput?: Uint8Array
+  courier: PDFFont
+  courierBold: PDFFont
+}) {
+  const black = rgb(0, 0, 0)
+  const darkGray = rgb(0.18, 0.18, 0.18)
+  const white = rgb(1, 1, 1)
 
-  const printingNotesDisplay = data.delivery_notes?.trim() || ''
+  // Clean white receipt slip background
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width,
+    height,
+    color: white,
+  })
 
-  const fitRightColumnText = (val: string, font: typeof courier, size: number, maxW: number) => {
-    const clean = val.replace(/[\r\n]+/g, ' ').trim()
-    let trimmed = clean
-    while (trimmed.length > 1 && font.widthOfTextAtSize(trimmed, size) > maxW) {
-      trimmed = trimmed.slice(0, -1)
-    }
-    return trimmed
+  // Outer receipt slip border
+  page.drawRectangle({
+    x: 10,
+    y: 10,
+    width: width - 20,
+    height: height - 20,
+    borderColor: black,
+    borderWidth: 0.8,
+  })
+
+  // 0. Background Punched Seal Watermark in Lower Part (drawn before table & footer so lines/text stay crisp on top)
+  const sealBytes = await resolveSealBytes(sealBytesInput)
+  const sealImage = await embedLogoImage(pdfDoc, sealBytes)
+  const lowerZoneHeight = Math.max(0, estimatedTableBottomY - footerLineY)
+  const sealSize = 196
+  const sealX = (width - sealSize) / 2
+  const sealY = Math.max(footerLineY + 6, footerLineY + (lowerZoneHeight - sealSize) / 2)
+
+  if (sealImage) {
+    page.drawImage(sealImage, {
+      x: sealX,
+      y: sealY,
+      width: sealSize,
+      height: sealSize,
+      opacity: 0.28,
+    })
+  } else {
+    const stampCenterX = width / 2
+    const stampCenterY = sealY + sealSize / 2
+    page.drawCircle({
+      x: stampCenterX,
+      y: stampCenterY,
+      size: 62,
+      borderColor: black,
+      borderWidth: 2,
+      borderOpacity: 0.22,
+    })
+    page.drawCircle({
+      x: stampCenterX,
+      y: stampCenterY,
+      size: 54,
+      borderColor: black,
+      borderWidth: 1,
+      borderDashArray: [2, 2],
+      borderOpacity: 0.22,
+    })
+    page.drawText('PAID', {
+      x: stampCenterX - 24,
+      y: stampCenterY - 9,
+      size: 20,
+      font: courierBold,
+      color: black,
+      opacity: 0.22,
+      rotate: degrees(12),
+    })
   }
 
-  let cursorY = height - 86
+  // 1. Top-Left Brand Name & Logo
+  const logoBytes = await resolveLogoBytes(logoBytesInput)
+  const logoImage = await embedLogoImage(pdfDoc, logoBytes)
+
+  const logoSize = 36
+  const logoX = marginLeft
+  const logoY = height - 64
+
+  if (logoImage) {
+    page.drawImage(logoImage, {
+      x: logoX,
+      y: logoY,
+      width: logoSize,
+      height: logoSize,
+    })
+  } else {
+    page.drawCircle({
+      x: logoX + logoSize / 2,
+      y: logoY + logoSize / 2,
+      size: logoSize / 2 - 1,
+      borderColor: black,
+      borderWidth: 1.2,
+    })
+    const pkFallback = 'PK'
+    const pkWidth = courierBold.widthOfTextAtSize(pkFallback, 11)
+    page.drawText(pkFallback, {
+      x: logoX + (logoSize - pkWidth) / 2,
+      y: logoY + 13,
+      size: 11,
+      font: courierBold,
+      color: black,
+    })
+  }
+
+  page.drawText('PrintKloud', {
+    x: logoX + logoSize + 9,
+    y: logoY + 19,
+    size: 16,
+    font: courierBold,
+    color: black,
+  })
+
+  page.drawText('printkloud.me', {
+    x: logoX + logoSize + 9,
+    y: logoY + 6,
+    size: 8,
+    font: courier,
+    color: darkGray,
+  })
+
+  // 2. Top-Right QR Code
+  const qrPngBytes = await generateQrPngBuffer(qrPayload)
+  const qrImage = await pdfDoc.embedPng(qrPngBytes)
+
+  const qrBoxSize = 62
+  const qrFramePad = 3
+  const qrBoxX = marginRight - qrBoxSize - qrFramePad
+  const qrBoxY = height - 90
+
+  page.drawRectangle({
+    x: qrBoxX - qrFramePad,
+    y: qrBoxY - qrFramePad,
+    width: qrBoxSize + qrFramePad * 2,
+    height: qrBoxSize + qrFramePad * 2,
+    borderColor: black,
+    borderWidth: 0.8,
+    borderDashArray: [3, 3],
+  })
+
+  page.drawImage(qrImage, {
+    x: qrBoxX,
+    y: qrBoxY,
+    width: qrBoxSize,
+    height: qrBoxSize,
+  })
+
+  const qrCaption = 'SCAN TO VERIFY'
+  const qrCaptionSize = 6.2
+  const qrCaptionWidth = courierBold.widthOfTextAtSize(qrCaption, qrCaptionSize)
+  page.drawText(qrCaption, {
+    x: qrBoxX + (qrBoxSize - qrCaptionWidth) / 2,
+    y: qrBoxY - 12,
+    size: qrCaptionSize,
+    font: courierBold,
+    color: black,
+  })
+
+  // 3. Centered Title
+  const titleSize = titleText.length > 10 ? 13 : 14
+  const titleWidth = courierBold.widthOfTextAtSize(titleText, titleSize)
+  page.drawText(titleText, {
+    x: (width - titleWidth) / 2,
+    y: height - 116,
+    size: titleSize,
+    font: courierBold,
+    color: black,
+  })
+}
+
+function drawReceiptFooter({
+  page,
+  width,
+  marginLeft,
+  marginRight,
+  footerLineY,
+  courier,
+  courierBold,
+}: {
+  page: PDFPage
+  width: number
+  marginLeft: number
+  marginRight: number
+  footerLineY: number
+  courier: PDFFont
+  courierBold: PDFFont
+}) {
+  const black = rgb(0, 0, 0)
+  const darkGray = rgb(0.18, 0.18, 0.18)
+
+  page.drawLine({
+    start: { x: marginLeft, y: footerLineY },
+    end: { x: marginRight, y: footerLineY },
+    thickness: 0.75,
+    color: black,
+    dashArray: [3, 3],
+  })
+
+  const footerLine1 = 'This receipt has been generated electronically'
+  const footerLine1Size = 8.2
+  const footerLine1Width = courier.widthOfTextAtSize(footerLine1, footerLine1Size)
+  page.drawText(footerLine1, {
+    x: (width - footerLine1Width) / 2,
+    y: 39,
+    size: footerLine1Size,
+    font: courier,
+    color: darkGray,
+  })
+
+  const footerLine2 = 'Please visit printkloud.me for printing your paper.'
+  const footerLine2Size = 8.2
+  const footerLine2Width = courierBold.widthOfTextAtSize(footerLine2, footerLine2Size)
+  page.drawText(footerLine2, {
+    x: (width - footerLine2Width) / 2,
+    y: 25,
+    size: footerLine2Size,
+    font: courierBold,
+    color: black,
+  })
+}
+
+export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create()
+  const width = 380
+  const height = 720
+  const page = pdfDoc.addPage([width, height])
+
+  const courier = await pdfDoc.embedFont(StandardFonts.Courier)
+  const courierBold = await pdfDoc.embedFont(StandardFonts.CourierBold)
+  const black = rgb(0, 0, 0)
+
+  const marginLeft = 24
+  const marginRight = width - 24
+  const midX = 176
+  const footerLineY = 58
+
+  const drawDashedHLine = (yPos: number, thickness = 0.85) => {
+    page.drawLine({
+      start: { x: marginLeft, y: yPos },
+      end: { x: marginRight, y: yPos },
+      thickness,
+      color: black,
+      dashArray: [3, 3],
+    })
+  }
+
+  const drawDashedVLine = (yTop: number, yBottom: number) => {
+    page.drawLine({
+      start: { x: midX, y: yTop },
+      end: { x: midX, y: yBottom },
+      thickness: 0.8,
+      color: black,
+      dashArray: [3, 3],
+    })
+  }
+
+  const info = computeOrderBreakdown(data)
+
+  const customerRows: [string, string][] = [
+    ['Customer Name', info.customerName],
+    ['Phone Number', info.customerPhone],
+  ]
+
+  const orderRows: [string, string][] = [
+    ['Service Name', 'PrintKloud (B&W)'],
+    ['Order Token', info.tokenDisplay],
+    ['Upload Method', info.uploadMethodDisplay],
+    ['Paper & Side', info.paperAndSideDisplay],
+    ['Pages & Copies', info.pagesAndCopiesDisplay],
+    ['Delivery Place', info.deliveryPlaceDisplay],
+  ]
+  if (info.printingNotesDisplay) {
+    orderRows.push(['Printing Notes', info.printingNotesDisplay])
+  }
+
+  const paymentRows: [string, string][] = [
+    ['PrintKloud Contact', '01518962340'],
+    ['Order Date', info.formattedOrderDate],
+    ['Order Amount', `BDT ${info.orderAmountTk}`],
+  ]
+  if (info.discountPoisha > 0) {
+    const promoLabel = info.promoCode
+      ? `Promo (${info.promoCode} -${info.discountPercent}%)`
+      : `Promo Discount`
+    paymentRows.push([promoLabel, `-BDT ${info.discountTk}`])
+  }
+  paymentRows.push(['Delivery / Service Fee', `BDT ${info.deliveryFeeTk}`])
+
+  const tableStartY = height - 126
   const sectionHeaderHeight = 19
   const rowHeight = 18.5
+  const totalRowHeight = 22
+  const estimatedTableHeight =
+    sectionHeaderHeight * 3 +
+    (customerRows.length + orderRows.length + paymentRows.length) * rowHeight +
+    totalRowHeight
+  const estimatedTableBottomY = tableStartY - estimatedTableHeight
+
+  const qrPayload = `https://printkloud.me/?token=${encodeURIComponent(info.tokenDisplay)}&amount=${encodeURIComponent(info.totalTk)}&verified=true`
+
+  await drawReceiptChrome({
+    pdfDoc,
+    page,
+    width,
+    height,
+    marginLeft,
+    marginRight,
+    footerLineY,
+    estimatedTableBottomY,
+    titleText: 'RECEIPT',
+    qrPayload,
+    logoBytesInput: data.logo_bytes,
+    sealBytesInput: data.seal_bytes,
+    courier,
+    courierBold,
+  })
+
+  let cursorY = tableStartY
   const maxRightColWidth = marginRight - midX - 10
 
   const drawSection = (title: string, rows: [string, string][], boldValues = false) => {
@@ -389,7 +675,7 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
         color: black,
       })
 
-      const fittedValue = fitRightColumnText(rawValue, valueFont, valueFontSize, maxRightColWidth)
+      const fittedValue = fitTextToWidth(rawValue, valueFont, valueFontSize, maxRightColWidth)
       const valWidth = valueFont.widthOfTextAtSize(fittedValue, valueFontSize)
       page.drawText(fittedValue, {
         x: marginRight - 4 - valWidth,
@@ -410,46 +696,19 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
   }
 
   // Section 1: Customer Information
-  drawSection('Customer Information', [
-    ['Customer Name', customerName],
-    ['Phone Number', customerPhone],
-  ])
+  drawSection('Customer Information', customerRows)
 
   // Section 2: Order Information
-  const orderRows: [string, string][] = [
-    ['Service Name', 'PrintKloud (B&W)'],
-    ['Order Token', tokenDisplay],
-    ['Upload Method', uploadMethodDisplay],
-    ['Paper & Side', paperAndSideDisplay],
-    ['Pages & Copies', pagesAndCopiesDisplay],
-    ['Delivery Place', deliveryPlaceDisplay],
-  ]
-  if (printingNotesDisplay) {
-    orderRows.push(['Printing Notes', printingNotesDisplay])
-  }
   drawSection('Order Information', orderRows)
 
   // Section 3: Payment Information
-  const paymentRows: [string, string][] = [
-    ['PrintKloud Contact', '01518962340'],
-    ['Order Date', formattedOrderDate],
-    ['Order Amount', `BDT ${orderAmountTk}`],
-  ]
-  if (discountPoisha > 0) {
-    const promoLabel = data.promo_code
-      ? `Promo (${data.promo_code} -${data.discount_percent ?? 0}%)`
-      : `Promo Discount`
-    paymentRows.push([promoLabel, `-BDT ${discountTk}`])
-  }
-  paymentRows.push(['Delivery / Service Fee', `BDT ${deliveryFeeTk}`])
   drawSection('Payment Information', paymentRows)
 
   // Section 4: Total Row (Between dashed lines)
   drawDashedHLine(cursorY, 1.0)
   const totalRowTopY = cursorY
-  const totalRowHeight = 22
   const totalLabel = 'Payment Received'
-  const totalValue = `BDT ${totalTk}`
+  const totalValue = `BDT ${info.totalTk}`
   const totalFontSize = 9.2
 
   page.drawText(totalLabel, {
@@ -473,134 +732,356 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
   drawDashedVLine(totalRowTopY, cursorY)
   drawDashedHLine(cursorY, 1.0)
 
-  // 5. Bottom Stamp & QR Code Area
-  const stampCenterX = 112
-  const stampCenterY = 165
-  const outerRadius = 44
-  const innerRadius = 38
-
-  // Double circle border for vector stamp
-  page.drawCircle({
-    x: stampCenterX,
-    y: stampCenterY,
-    size: outerRadius,
-    borderColor: black,
-    borderWidth: 1.8,
-  })
-  page.drawCircle({
-    x: stampCenterX,
-    y: stampCenterY,
-    size: innerRadius,
-    borderColor: black,
-    borderWidth: 0.9,
-    borderDashArray: [2, 2],
+  drawReceiptFooter({
+    page,
+    width,
+    marginLeft,
+    marginRight,
+    footerLineY,
+    courier,
+    courierBold,
   })
 
-  // Stamp top & bottom banners
-  let stampTopBanner = 'THANK YOU • VERIFIED'
-  try {
-    courierBold.widthOfTextAtSize(stampTopBanner, 5.5)
-  } catch {
-    stampTopBanner = 'THANK YOU * VERIFIED'
+  return pdfDoc.save()
+}
+
+export async function createCombinedOfficialReceiptPdfBytes(
+  items: OfficialReceiptData[],
+): Promise<Uint8Array> {
+  if (items.length === 0) {
+    throw new Error('At least one order is required to generate a combined receipt.')
   }
-  const topBannerWidth = courierBold.widthOfTextAtSize(stampTopBanner, 5.5)
-  page.drawText(stampTopBanner, {
-    x: stampCenterX - topBannerWidth / 2,
-    y: stampCenterY + 20,
-    size: 5.5,
+  if (items.length === 1) {
+    return createOfficialReceiptPdfBytes(items[0])
+  }
+
+  const breakdowns = items.map(computeOrderBreakdown)
+  const first = items[0]
+
+  const distinctNames = Array.from(
+    new Set(breakdowns.map((b) => b.customerName).filter((n) => n && n !== 'Walk-in / Guest')),
+  )
+  const customerNameDisplay =
+    distinctNames.length === 0
+      ? breakdowns[0].customerName
+      : distinctNames.length === 1
+        ? distinctNames[0]
+        : `${distinctNames[0]} (+${distinctNames.length - 1} more)`
+
+  const distinctPhones = Array.from(
+    new Set(breakdowns.map((b) => b.customerPhone).filter((p) => p && p !== 'N/A')),
+  )
+  const customerPhoneDisplay =
+    distinctPhones.length === 0
+      ? breakdowns[0].customerPhone
+      : distinctPhones.length === 1
+        ? distinctPhones[0]
+        : `${distinctPhones[0]} (+${distinctPhones.length - 1} more)`
+
+  const distinctPlaces = Array.from(
+    new Set(breakdowns.map((b) => b.deliveryPlaceDisplay).filter(Boolean)),
+  )
+  const deliveryPlaceSummary =
+    distinctPlaces.length === 0 ? 'Standard / Counter' : distinctPlaces.join(', ')
+
+  const distinctDates = Array.from(new Set(breakdowns.map((b) => b.formattedOrderDate)))
+  const orderDateSummary =
+    distinctDates.length === 1
+      ? distinctDates[0]
+      : `${distinctDates[0]} - ${distinctDates[distinctDates.length - 1]}`
+
+  const sumOrderAmountPoisha = breakdowns.reduce(
+    (sum, b) => sum + b.effectiveOrderAmountPoisha,
+    0,
+  )
+  const sumDiscountPoisha = breakdowns.reduce((sum, b) => sum + b.discountPoisha, 0)
+  const sumDeliveryPoisha = breakdowns.reduce((sum, b) => sum + b.effectiveDeliveryPoisha, 0)
+  const sumTotalPoisha = breakdowns.reduce((sum, b) => sum + b.totalPoisha, 0)
+
+  const sumOrderAmountTk = (sumOrderAmountPoisha / 100).toFixed(2)
+  const sumDiscountTk = (sumDiscountPoisha / 100).toFixed(2)
+  const sumDeliveryTk = (sumDeliveryPoisha / 100).toFixed(2)
+  const sumTotalTk = (sumTotalPoisha / 100).toFixed(2)
+
+  const customerRows: [string, string][] = [
+    ['Customer Name', customerNameDisplay],
+    ['Phone Number', customerPhoneDisplay],
+    ['Orders Included', `${items.length} Orders`],
+  ]
+
+  const paymentRows: [string, string][] = [
+    ['PrintKloud Contact', '01518962340'],
+    ['Order Date', orderDateSummary],
+    ['Delivery Place', deliveryPlaceSummary],
+    ['Orders Subtotal', `BDT ${sumOrderAmountTk}`],
+  ]
+  if (sumDiscountPoisha > 0) {
+    paymentRows.push(['Promo Discount', `-BDT ${sumDiscountTk}`])
+  }
+  paymentRows.push(['Delivery / Service Fee', `BDT ${sumDeliveryTk}`])
+
+  // Compute per-order block heights dynamically so long lists expand cleanly
+  const itemMetaLines = breakdowns.map((b) => {
+    const extras: string[] = []
+    if (b.discountPoisha > 0) {
+      extras.push(
+        b.promoCode ? `Promo ${b.promoCode} (-BDT ${b.discountTk})` : `Promo -BDT ${b.discountTk}`,
+      )
+    }
+    if (b.printingNotesDisplay) {
+      extras.push(`Note: ${b.printingNotesDisplay}`)
+    }
+    return extras.join(' | ')
+  })
+
+  const sectionHeaderHeight = 19
+  const rowHeight = 18.5
+  const totalRowHeight = 22
+  const itemBaseHeight = 28
+  const itemExtraLineHeight = 10.5
+  const ordersBlockHeight = itemMetaLines.reduce(
+    (sum, extra) => sum + itemBaseHeight + (extra ? itemExtraLineHeight : 0),
+    0,
+  )
+
+  const headerReserve = 126
+  const footerLineY = 58
+  const minLowerSealZone = 216
+  const totalTableHeight =
+    sectionHeaderHeight * 3 +
+    (customerRows.length + paymentRows.length) * rowHeight +
+    ordersBlockHeight +
+    totalRowHeight
+
+  const width = 380
+  const height = Math.max(720, headerReserve + totalTableHeight + minLowerSealZone + footerLineY)
+
+  const pdfDoc = await PDFDocument.create()
+  const page = pdfDoc.addPage([width, height])
+
+  const courier = await pdfDoc.embedFont(StandardFonts.Courier)
+  const courierBold = await pdfDoc.embedFont(StandardFonts.CourierBold)
+  const black = rgb(0, 0, 0)
+  const darkGray = rgb(0.22, 0.22, 0.22)
+
+  const marginLeft = 24
+  const marginRight = width - 24
+  const midX = 176
+  const tableStartY = height - headerReserve
+  const estimatedTableBottomY = tableStartY - totalTableHeight
+
+  const allTokens = breakdowns.map((b) => b.tokenDisplay)
+  const qrTokensSummary =
+    allTokens.length <= 6
+      ? allTokens.join(',')
+      : `${allTokens.slice(0, 6).join(',')},+${allTokens.length - 6}`
+  const qrPayload = `https://printkloud.me/?tokens=${encodeURIComponent(qrTokensSummary)}&count=${items.length}&amount=${encodeURIComponent(sumTotalTk)}&verified=true`
+
+  await drawReceiptChrome({
+    pdfDoc,
+    page,
+    width,
+    height,
+    marginLeft,
+    marginRight,
+    footerLineY,
+    estimatedTableBottomY,
+    titleText: 'COMBINED RECEIPT',
+    qrPayload,
+    logoBytesInput: first.logo_bytes,
+    sealBytesInput: first.seal_bytes,
+    courier,
+    courierBold,
+  })
+
+  const drawDashedHLine = (yPos: number, thickness = 0.85) => {
+    page.drawLine({
+      start: { x: marginLeft, y: yPos },
+      end: { x: marginRight, y: yPos },
+      thickness,
+      color: black,
+      dashArray: [3, 3],
+    })
+  }
+
+  const drawDashedVLine = (yTop: number, yBottom: number) => {
+    page.drawLine({
+      start: { x: midX, y: yTop },
+      end: { x: midX, y: yBottom },
+      thickness: 0.8,
+      color: black,
+      dashArray: [3, 3],
+    })
+  }
+
+  let cursorY = tableStartY
+  const maxRightColWidth = marginRight - midX - 10
+  const fullInnerWidth = marginRight - marginLeft - 8
+
+  const drawKeyValueSection = (title: string, rows: [string, string][]) => {
+    drawDashedHLine(cursorY)
+    const headerFontSize = 9.2
+    const titleWidth = courierBold.widthOfTextAtSize(title, headerFontSize)
+    page.drawText(title, {
+      x: (width - titleWidth) / 2,
+      y: cursorY - 13,
+      size: headerFontSize,
+      font: courierBold,
+      color: black,
+    })
+    cursorY -= sectionHeaderHeight
+    drawDashedHLine(cursorY)
+
+    const rowsStartY = cursorY
+    for (let i = 0; i < rows.length; i++) {
+      const [label, rawValue] = rows[i]
+      const rowTextY = cursorY - 12.5
+      const fontSize = 8.4
+
+      page.drawText(label, {
+        x: marginLeft + 4,
+        y: rowTextY,
+        size: fontSize,
+        font: courier,
+        color: black,
+      })
+
+      const fittedValue = fitTextToWidth(rawValue, courier, fontSize, maxRightColWidth)
+      const valWidth = courier.widthOfTextAtSize(fittedValue, fontSize)
+      page.drawText(fittedValue, {
+        x: marginRight - 4 - valWidth,
+        y: rowTextY,
+        size: fontSize,
+        font: courier,
+        color: black,
+      })
+
+      cursorY -= rowHeight
+      if (i < rows.length - 1) {
+        drawDashedHLine(cursorY, 0.55)
+      }
+    }
+
+    drawDashedVLine(rowsStartY, cursorY)
+  }
+
+  // Section 1: Customer Information
+  drawKeyValueSection('Customer Information', customerRows)
+
+  // Section 2: Orders List (Itemized)
+  drawDashedHLine(cursorY)
+  const ordersTitle = `Order Details (${items.length})`
+  const ordersTitleWidth = courierBold.widthOfTextAtSize(ordersTitle, 9.2)
+  page.drawText(ordersTitle, {
+    x: (width - ordersTitleWidth) / 2,
+    y: cursorY - 13,
+    size: 9.2,
+    font: courierBold,
+    color: black,
+  })
+  cursorY -= sectionHeaderHeight
+  drawDashedHLine(cursorY)
+
+  for (let i = 0; i < breakdowns.length; i++) {
+    const b = breakdowns[i]
+    const extraLine = itemMetaLines[i]
+    const blockHeight = itemBaseHeight + (extraLine ? itemExtraLineHeight : 0)
+
+    const line1Y = cursorY - 11.5
+    const amountStr = `BDT ${b.totalTk}`
+    const amountWidth = courierBold.widthOfTextAtSize(amountStr, 8.2)
+    const tokenLabel = fitTextToWidth(
+      `${i + 1}. ${b.tokenDisplay}`,
+      courierBold,
+      8.2,
+      fullInnerWidth - amountWidth - 10,
+    )
+
+    page.drawText(tokenLabel, {
+      x: marginLeft + 4,
+      y: line1Y,
+      size: 8.2,
+      font: courierBold,
+      color: black,
+    })
+    page.drawText(amountStr, {
+      x: marginRight - 4 - amountWidth,
+      y: line1Y,
+      size: 8.2,
+      font: courierBold,
+      color: black,
+    })
+
+    const specLine = fitTextToWidth(
+      `${b.paperAndSideDisplay} | ${b.pagesAndCopiesDisplay} | ${b.uploadMethodDisplay}`,
+      courier,
+      7.4,
+      fullInnerWidth,
+    )
+    page.drawText(specLine, {
+      x: marginLeft + 4,
+      y: line1Y - 11,
+      size: 7.4,
+      font: courier,
+      color: darkGray,
+    })
+
+    if (extraLine) {
+      const fittedExtra = fitTextToWidth(extraLine, courier, 7.1, fullInnerWidth)
+      page.drawText(fittedExtra, {
+        x: marginLeft + 4,
+        y: line1Y - 21,
+        size: 7.1,
+        font: courier,
+        color: darkGray,
+      })
+    }
+
+    cursorY -= blockHeight
+    if (i < breakdowns.length - 1) {
+      drawDashedHLine(cursorY, 0.55)
+    }
+  }
+
+  // Section 3: Combined Payment Summary
+  drawKeyValueSection('Payment Summary', paymentRows)
+
+  // Section 4: Grand Total Row
+  drawDashedHLine(cursorY, 1.0)
+  const totalRowTopY = cursorY
+  const totalLabel = 'Payment Received'
+  const totalValue = `BDT ${sumTotalTk}`
+  const totalFontSize = 9.2
+
+  page.drawText(totalLabel, {
+    x: marginLeft + 4,
+    y: cursorY - 14.5,
+    size: totalFontSize,
     font: courierBold,
     color: black,
   })
 
-  const bottomBanner = 'PRINTKLOUD OFFICIAL'
-  const bottomBannerWidth = courierBold.widthOfTextAtSize(bottomBanner, 5.3)
-  page.drawText(bottomBanner, {
-    x: stampCenterX - bottomBannerWidth / 2,
-    y: stampCenterY - 24,
-    size: 5.3,
+  const totalValueWidth = courierBold.widthOfTextAtSize(totalValue, totalFontSize)
+  page.drawText(totalValue, {
+    x: marginRight - 4 - totalValueWidth,
+    y: cursorY - 14.5,
+    size: totalFontSize,
     font: courierBold,
     color: black,
   })
 
-  // Tilted "PAID" center inside a double-line stamp bar
-  page.drawRectangle({
-    x: stampCenterX - 27,
-    y: stampCenterY - 10,
-    width: 54,
-    height: 19,
-    borderColor: black,
-    borderWidth: 1.2,
-    rotate: degrees(12),
-  })
-  page.drawText('PAID', {
-    x: stampCenterX - 17,
-    y: stampCenterY - 7,
-    size: 14.5,
-    font: courierBold,
-    color: black,
-    rotate: degrees(12),
-  })
+  cursorY -= totalRowHeight
+  drawDashedVLine(totalRowTopY, cursorY)
+  drawDashedHLine(cursorY, 1.0)
 
-  // Generate & Embed QR Code
-  const qrPayload = `https://printkloud.me/?token=${encodeURIComponent(tokenDisplay)}&amount=${encodeURIComponent(totalTk)}&verified=true`
-  const qrPngBytes = await generateQrPngBuffer(qrPayload)
-  const qrImage = await pdfDoc.embedPng(qrPngBytes)
-
-  const qrBoxSize = 86
-  const qrBoxX = 230
-  const qrBoxY = stampCenterY - qrBoxSize / 2 + 4
-
-  page.drawRectangle({
-    x: qrBoxX - 4,
-    y: qrBoxY - 4,
-    width: qrBoxSize + 8,
-    height: qrBoxSize + 8,
-    borderColor: black,
-    borderWidth: 0.8,
-    borderDashArray: [3, 3],
-  })
-
-  page.drawImage(qrImage, {
-    x: qrBoxX,
-    y: qrBoxY,
-    width: qrBoxSize,
-    height: qrBoxSize,
-  })
-
-  const qrCaption = 'SCAN TO VERIFY'
-  const qrCaptionSize = 7.2
-  const qrCaptionWidth = courierBold.widthOfTextAtSize(qrCaption, qrCaptionSize)
-  page.drawText(qrCaption, {
-    x: qrBoxX + (qrBoxSize - qrCaptionWidth) / 2,
-    y: qrBoxY - 14,
-    size: qrCaptionSize,
-    font: courierBold,
-    color: black,
-  })
-
-  // 6. Custom Footer at Bottom
-  drawDashedHLine(58, 0.75)
-
-  const footerLine1 = 'This receipt has been generated electronically'
-  const footerLine1Size = 8.2
-  const footerLine1Width = courier.widthOfTextAtSize(footerLine1, footerLine1Size)
-  page.drawText(footerLine1, {
-    x: (width - footerLine1Width) / 2,
-    y: 39,
-    size: footerLine1Size,
-    font: courier,
-    color: darkGray,
-  })
-
-  const footerLine2 = 'Please visit printkloud.me for printing your paper.'
-  const footerLine2Size = 8.2
-  const footerLine2Width = courierBold.widthOfTextAtSize(footerLine2, footerLine2Size)
-  page.drawText(footerLine2, {
-    x: (width - footerLine2Width) / 2,
-    y: 25,
-    size: footerLine2Size,
-    font: courierBold,
-    color: black,
+  drawReceiptFooter({
+    page,
+    width,
+    marginLeft,
+    marginRight,
+    footerLineY,
+    courier,
+    courierBold,
   })
 
   return pdfDoc.save()
