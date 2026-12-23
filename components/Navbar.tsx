@@ -17,6 +17,7 @@ import {
 import { AccountDialog } from '@/components/dashboard/account-dialog'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/UserAvatar'
+import { FacebookMark, PRINTKLOUD_FACEBOOK_URL } from '@/components/SiteFooter'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import { useSupabaseAccount } from '@/lib/supabase/use-account'
 import { formatBDT } from '@/lib/print'
@@ -412,6 +413,16 @@ export function Navbar() {
           </nav>
 
           <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
+            <a
+              href={PRINTKLOUD_FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="PrintKloud Facebook Page — Updates, Queries & Suggestions"
+              aria-label="PrintKloud Facebook Page — Updates, Queries & Suggestions"
+              className="flex size-10 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.035] text-sky-300 transition-colors hover:border-[#1877F2]/50 hover:bg-[#1877F2]/15 hover:text-sky-200"
+            >
+              <FacebookMark className="size-4" />
+            </a>
             {renderNotificationBell(true)}
             {account && (
               <div
@@ -521,7 +532,17 @@ export function Navbar() {
           <div id="mobile-navigation" className="border-t border-white/[0.07] bg-[#0c121d] px-4 pb-4 pt-3 sm:px-6 lg:hidden">
             <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
               {renderNavigationLinks(true)}
-              </nav>
+              <a
+                href={PRINTKLOUD_FACEBOOK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeMobileMenu}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-sky-300 transition-colors hover:bg-[#1877F2]/15 hover:text-sky-200"
+              >
+                <FacebookMark className="size-4" />
+                <span>Facebook Page (Updates &amp; Support)</span>
+              </a>
+            </nav>
               <div className="mt-3 flex flex-col gap-2 border-t border-white/[0.07] pt-3">
                 {account ? (
                 <button
