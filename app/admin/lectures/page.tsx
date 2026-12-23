@@ -37,6 +37,10 @@ interface AdminLectureSettings {
   webhookConnectedAt: string | null
   pendingUpdateCount: number
   lastWebhookError: string | null
+  canReadAllGroupMessages?: boolean
+  botChatStatus?: string | null
+  botIsAdmin?: boolean
+  canReceiveGroupFiles?: boolean
 }
 
 export default function AdminLecturesPage() {
@@ -512,6 +516,26 @@ export default function AdminLecturesPage() {
                 <p className="mt-2 text-xs text-amber-300">
                   Last Telegram webhook notice: {settings.lastWebhookError}
                 </p>
+              )}
+              {settings?.hasBotToken && settings?.chatId && settings?.canReceiveGroupFiles === false && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100"
+                >
+                  <p className="font-semibold text-amber-200">
+                    Action required in Telegram: Bot cannot see uploaded PDFs yet
+                  </p>
+                  <p className="mt-1 text-amber-100/90">
+                    <span className="font-mono">
+                      @{settings.botUsername || 'your_bot'}
+                    </span>{' '}
+                    is currently a regular <span className="font-mono">{settings.botChatStatus || 'member'}</span>{' '}
+                    with Group Privacy ON, so Telegram hides group file uploads from the webhook.
+                    Promote it to <strong>Administrator</strong> in{' '}
+                    <strong>{settings.chatTitle || 'your Telegram group'}</strong> (enable{' '}
+                    <em>Manage Topics</em> too), then re-upload or forward your PDFs so they sync.
+                  </p>
+                </div>
               )}
             </div>
 

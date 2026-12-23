@@ -43,6 +43,9 @@ export async function GET() {
   const config = await getLecturesTelegramConfig(supabaseAdmin)
 
   let botUsername: string | null = null
+  let botId: number | null = null
+  let canReadAllGroupMessages = false
+  let botChatStatus: string | null = null
   let liveWebhookUrl: string | null = null
   let pendingUpdateCount = 0
   let lastWebhookError: string | null = null
@@ -53,7 +56,14 @@ export async function GET() {
         fetch(`https://api.telegram.org/bot${config.botToken}/getMe`, { cache: 'no-store' }),
         fetch(`https://api.telegram.org/bot${config.botToken}/getWebhookInfo`, { cache: 'no-store' }),
       ])
-      const meJson = (await meRes.json()) as { ok: boolean; result?: { username?: string } }
+      const meJson = (await meRes.json()) as {
+        ok: boolean
+        result?: {
+          id?: number
+          username?: string
+          can_read_all_group_messages?: boolean
+        }
+      }
       const whJson = (await whRes.json()) as {
         ok: boolean
         result?: {
@@ -62,16 +72,36 @@ export async function GET() {
           last_error_message?: string
         }
       }
-      if (meJson.ok) botUsername = meJson.result?.username ?? null
+      if (meJson.ok && meJson.result) {
+        botId = typeof meJson.result.id === 'number' ? meJson.result.id : null
+        botUsername = meJson.result.username ?? null
+        canReadAllGroupMessages = Boolean(meJson.result.can_read_all_group_messages)
+      }
       if (whJson.ok && whJson.result) {
         liveWebhookUrl = whJson.result.url || null
         pendingUpdateCount = Number(whJson.result.pending_update_count ?? 0)
         lastWebhookError = whJson.result.last_error_message || null
       }
+      if (botId && config.chatId) {
+        const memberRes = await fetch(
+          `https://api.telegram.org/bot${config.botToken}/getChatMember?chat_id=${encodeURIComponent(config.chatId)}&user_id=${botId}`,
+          { cache: 'no-store' },
+        )
+        const memberJson = (await memberRes.json()) as {
+          ok: boolean
+          result?: { status?: string }
+        }
+        if (memberJson.ok && memberJson.result?.status) {
+          botChatStatus = memberJson.result.status
+        }
+      }
     } catch {
       // Non-blocking status check
     }
   }
+
+  const botIsAdmin = botChatStatus === 'administrator' || botChatStatus === 'creator'
+  const canReceiveGroupFiles = botIsAdmin || canReadAllGroupMessages
 
   const [{ data: topicsData, error: topicsErr }, { data: filesData, error: filesErr }] =
     await Promise.all([
@@ -138,6 +168,10 @@ export async function GET() {
       webhookConnectedAt: config.webhookConnectedAt,
       pendingUpdateCount,
       lastWebhookError,
+      canReadAllGroupMessages,
+      botChatStatus,
+      botIsAdmin,
+      canReceiveGroupFiles,
     },
     topics: Array.from(topicMap.values()),
   })

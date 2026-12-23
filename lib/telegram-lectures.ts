@@ -218,16 +218,18 @@ export async function processTelegramLectureUpdate(
       .eq('id', 1)
   }
 
-  const threadId = typeof msg.message_thread_id === 'number' ? msg.message_thread_id : 0
+  const isTopicRenameEvent = Boolean(msg.forum_topic_edited?.name?.trim())
+  const isTopicCreateEvent = Boolean(msg.forum_topic_created?.name?.trim())
+  const isForumTopicMessage =
+    !msg.chat?.is_forum || Boolean(msg.is_topic_message) || isTopicCreateEvent || isTopicRenameEvent
+  const threadId =
+    isForumTopicMessage && typeof msg.message_thread_id === 'number' ? msg.message_thread_id : 0
   const explicitTopicName =
     msg.forum_topic_edited?.name?.trim() ||
     msg.forum_topic_created?.name?.trim() ||
     msg.reply_to_message?.forum_topic_edited?.name?.trim() ||
     msg.reply_to_message?.forum_topic_created?.name?.trim() ||
     null
-
-  const isTopicRenameEvent = Boolean(msg.forum_topic_edited?.name?.trim())
-  const isTopicCreateEvent = Boolean(msg.forum_topic_created?.name?.trim())
 
   // 1. Handle topic creation / rename events (even without a document)
   if (isTopicCreateEvent || isTopicRenameEvent) {
