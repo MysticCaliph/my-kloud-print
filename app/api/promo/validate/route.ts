@@ -35,7 +35,7 @@ export async function POST(request: Request) {
 
   const { data: promo, error: promoError } = await supabaseAdmin
     .from('promo_codes')
-    .select('id, code, discount_percent, max_uses_per_user, is_active')
+    .select('id, code, discount_percent, max_uses_per_user, is_active, expires_at')
     .eq('code', normalizedCode)
     .maybeSingle()
 
@@ -48,6 +48,16 @@ export async function POST(request: Request) {
   }
   if (!promo.is_active) {
     return jsonError('This redeem code is no longer active.', 400)
+  }
+  if (promo.expires_at) {
+    const expiresTime = new Date(promo.expires_at).getTime()
+    if (!Number.isNaN(expiresTime) && expiresTime <= Date.now()) {
+      const formattedExpiry = new Intl.DateTimeFormat('en-BD', {
+        dateStyle: 'medium',
+        timeZone: 'Asia/Dhaka',
+      }).format(new Date(expiresTime))
+      return jsonError(`This redeem code expired on ${formattedExpiry}.`, 400)
+    }
   }
 
   // Check per-account limit if the user is signed in
@@ -96,6 +106,7 @@ export async function POST(request: Request) {
     code: promo.code,
     discountPercent: promo.discount_percent,
     maxUsesPerUser: promo.max_uses_per_user,
+    expiresAt: promo.expires_at ?? null,
     usedCount,
     remainingUses,
   })

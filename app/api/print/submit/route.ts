@@ -608,7 +608,7 @@ export async function POST(request: Request) {
   if (requestedPromoCode) {
     const { data: promoRow, error: promoLookupErr } = await supabaseAdmin
       .from('promo_codes')
-      .select('id, code, discount_percent, max_uses_per_user, is_active')
+      .select('id, code, discount_percent, max_uses_per_user, is_active, expires_at')
       .eq('code', requestedPromoCode)
       .maybeSingle()
 
@@ -618,6 +618,12 @@ export async function POST(request: Request) {
     }
     if (!promoRow || !promoRow.is_active) {
       return jsonError('This redeem code is invalid or no longer active.', 400)
+    }
+    if (promoRow.expires_at) {
+      const expiresTime = new Date(promoRow.expires_at).getTime()
+      if (!Number.isNaN(expiresTime) && expiresTime <= Date.now()) {
+        return jsonError('This redeem code has expired.', 400)
+      }
     }
     if (promoRow.max_uses_per_user !== null) {
       const { count: usedCount, error: countErr } = await supabaseAdmin

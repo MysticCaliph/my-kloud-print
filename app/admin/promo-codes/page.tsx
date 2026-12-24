@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
+  CalendarClock,
+  Check,
   CheckCircle2,
   Infinity as InfinityIcon,
   Loader2,
@@ -12,6 +14,7 @@ import {
   Plus,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react'
 import { Navbar } from '@/components/Navbar'
 import { cn } from '@/lib/utils'
@@ -22,6 +25,7 @@ interface AdminPromoCode {
   discountPercent: number
   maxUsesPerUser: number | null
   isActive: boolean
+  expiresAt: string | null
   createdAt: string
   totalUses: number
   uniqueUsers: number
@@ -41,6 +45,31 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : DATE_FORMAT.format(date)
 }
 
+function toLocalDateInputValue(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function addDaysToDateInput(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return toLocalDateInputValue(d)
+}
+
+function isoToDateInputValue(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : toLocalDateInputValue(d)
+}
+
+function isPromoExpired(expiresAt: string | null): boolean {
+  if (!expiresAt) return false
+  const ms = new Date(expiresAt).getTime()
+  return !Number.isNaN(ms) && ms <= Date.now()
+}
+
 export default function AdminPromoCodesPage() {
   const [codes, setCodes] = useState<AdminPromoCode[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -52,8 +81,11 @@ export default function AdminPromoCodesPage() {
   const [discountPercent, setDiscountPercent] = useState('10')
   const [limitPreset, setLimitPreset] = useState<LimitPreset>('1')
   const [customLimit, setCustomLimit] = useState('3')
+  const [expiresDateInput, setExpiresDateInput] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [editingExpiryId, setEditingExpiryId] = useState<string | null>(null)
+  const [editingExpiryDate, setEditingExpiryDate] = useState('')
 
   const fetchCodes = useCallback(async () => {
     try {
@@ -108,6 +140,7 @@ export default function AdminPromoCodesPage() {
           code: cleanCode,
           discountPercent: pct,
           maxUsesPerUser,
+          expiresAt: expiresDateInput.trim() || null,
         }),
       })
       const result = (await response.json()) as {
@@ -121,7 +154,12 @@ export default function AdminPromoCodesPage() {
       setCodeInput('')
       setDiscountPercent('10')
       setLimitPreset('1')
-      setToast(`Created redeem code "${cleanCode}" (${pct}% off).`)
+      setExpiresDateInput('')
+      setToast(
+        `Created redeem code "${cleanCode}" (${pct}% off${
+          expiresDateInput.trim() ? `, expires ${expiresDateInput.trim()}` : ''
+        }).`,
+      )
       await fetchCodes()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create redeem code.')
@@ -149,6 +187,36 @@ export default function AdminPromoCodesPage() {
       await fetchCodes()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update promo code.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleSaveExpiry(item: AdminPromoCode, nextDateValue: string) {
+    setBusyId(item.id)
+    setError(null)
+    try {
+      const response = await fetch('/api/admin/promo-codes', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: item.id,
+          expiresAt: nextDateValue.trim() || null,
+        }),
+      })
+      const result = (await response.json()) as { success?: boolean; error?: string }
+      if (!response.ok || !result.success) {
+        throw new Error(result.error ?? 'Could not update expiry date.')
+      }
+      setEditingExpiryId(null)
+      setToast(
+        nextDateValue.trim()
+          ? `Updated "${item.code}" expiry to ${nextDateValue.trim()}.`
+          : `Removed expiry date for "${item.code}".`,
+      )
+      await fetchCodes()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update expiry date.')
     } finally {
       setBusyId(null)
     }
@@ -192,7 +260,7 @@ export default function AdminPromoCodesPage() {
               Redeem &amp; Promo Codes
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Create percentage-off codes with per-account usage limits (1, 5, custom, or unlimited).
+              Create percentage-off codes with per-account usage limits and optional expiry dates.
             </p>
           </div>
           <span className="hidden size-11 items-center justify-center rounded-xl border border-emerald-400/20 bg-emerald-400/10 text-emerald-300 sm:flex">
@@ -321,6 +389,49 @@ export default function AdminPromoCodesPage() {
                 )}
               </div>
 
+              <div className="space-y-2">
+                <label className="flex flex-col gap-1.5 text-sm">
+                  <span className="flex items-center justify-between font-medium text-slate-200">
+                    <span>Expiry Date (Optional)</span>
+                    <span className="text-[11px] font-normal text-slate-500">
+                      Valid till 11:59 PM
+                    </span>
+                  </span>
+                  <input
+                    type="date"
+                    min={toLocalDateInputValue(new Date())}
+                    value={expiresDateInput}
+                    onChange={(e) => setExpiresDateInput(e.target.value)}
+                    className="h-10 rounded-lg border border-white/[0.12] bg-[#0b111b] px-3 font-mono text-sm text-white outline-none focus:border-teal-300/60 [color-scheme:dark]"
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { label: 'No expiry', value: '' },
+                      { label: 'Today', value: addDaysToDateInput(0) },
+                      { label: '3 days', value: addDaysToDateInput(3) },
+                      { label: '7 days', value: addDaysToDateInput(7) },
+                      { label: '30 days', value: addDaysToDateInput(30) },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setExpiresDateInput(preset.value)}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                        expiresDateInput === preset.value
+                          ? 'border-teal-300/50 bg-teal-300/15 text-teal-200'
+                          : 'border-white/[0.08] bg-[#0b111b] text-slate-400 hover:text-white',
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="submit"
                 disabled={isCreating || !codeInput.trim()}
@@ -360,12 +471,13 @@ export default function AdminPromoCodesPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left">
+              <table className="w-full min-w-[760px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/[0.07] bg-white/[0.015] text-[10px] font-semibold tracking-[0.14em] text-slate-500">
                     <th className="px-5 py-3">CODE</th>
                     <th className="px-4 py-3">DISCOUNT</th>
                     <th className="px-4 py-3">PER ACCOUNT</th>
+                    <th className="px-4 py-3">EXPIRES</th>
                     <th className="px-4 py-3">REDEMPTIONS</th>
                     <th className="px-4 py-3">STATUS</th>
                     <th className="px-5 py-3 text-right">ACTIONS</th>
@@ -374,18 +486,21 @@ export default function AdminPromoCodesPage() {
                 <tbody className="divide-y divide-white/[0.055] text-xs">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                      <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
                         Loading redeem codes…
                       </td>
                     </tr>
                   ) : codes.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                      <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
                         No redeem codes yet. Create your first promo code on the left.
                       </td>
                     </tr>
                   ) : (
-                    codes.map((item) => (
+                    codes.map((item) => {
+                      const expired = isPromoExpired(item.expiresAt)
+                      const isEditingExpiry = editingExpiryId === item.id
+                      return (
                       <tr key={item.id} className="hover:bg-white/[0.018]">
                         <td className="px-5 py-4">
                           <span className="inline-flex rounded-md border border-teal-300/25 bg-teal-300/10 px-2.5 py-1 font-mono text-xs font-semibold text-teal-200">
@@ -411,6 +526,63 @@ export default function AdminPromoCodesPage() {
                           )}
                         </td>
                         <td className="px-4 py-4">
+                          {isEditingExpiry ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="date"
+                                value={editingExpiryDate}
+                                onChange={(e) => setEditingExpiryDate(e.target.value)}
+                                className="h-8 rounded-md border border-white/15 bg-[#0b111b] px-2 font-mono text-[11px] text-white outline-none focus:border-teal-300/60 [color-scheme:dark]"
+                              />
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={() => void handleSaveExpiry(item, editingExpiryDate)}
+                                title="Save expiry date"
+                                className="inline-flex size-7 items-center justify-center rounded-md border border-emerald-400/35 bg-emerald-400/15 text-emerald-200 hover:bg-emerald-400/25"
+                              >
+                                <Check className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingExpiryId(null)}
+                                title="Cancel"
+                                className="inline-flex size-7 items-center justify-center rounded-md border border-white/10 bg-white/[0.04] text-slate-400 hover:text-white"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'text-xs font-medium',
+                                  expired
+                                    ? 'text-rose-300'
+                                    : item.expiresAt
+                                      ? 'text-slate-200'
+                                      : 'text-slate-500',
+                                )}
+                              >
+                                {item.expiresAt ? formatDate(item.expiresAt) : 'No expiry'}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={() => {
+                                  setEditingExpiryId(item.id)
+                                  setEditingExpiryDate(isoToDateInputValue(item.expiresAt))
+                                }}
+                                title="Set or edit expiry date"
+                                aria-label={`Edit expiry date for ${item.code}`}
+                                className="inline-flex size-6 items-center justify-center rounded border border-white/[0.08] bg-white/[0.03] text-slate-400 transition-colors hover:border-teal-300/35 hover:text-teal-200"
+                              >
+                                <CalendarClock className="size-3" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-4">
                           <p className="font-mono text-slate-200">
                             {item.totalUses} {item.totalUses === 1 ? 'use' : 'uses'}
                           </p>
@@ -423,12 +595,14 @@ export default function AdminPromoCodesPage() {
                           <span
                             className={cn(
                               'inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase',
-                              item.isActive
-                                ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
-                                : 'border-slate-500/30 bg-slate-500/10 text-slate-400',
+                              expired
+                                ? 'border-rose-400/30 bg-rose-400/10 text-rose-300'
+                                : item.isActive
+                                  ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
+                                  : 'border-slate-500/30 bg-slate-500/10 text-slate-400',
                             )}
                           >
-                            {item.isActive ? 'ACTIVE' : 'PAUSED'}
+                            {expired ? 'EXPIRED' : item.isActive ? 'ACTIVE' : 'PAUSED'}
                           </span>
                         </td>
                         <td className="px-5 py-4 text-right">
@@ -464,7 +638,8 @@ export default function AdminPromoCodesPage() {
                           </div>
                         </td>
                       </tr>
-                    ))
+                      )
+                    })
                   )}
                 </tbody>
               </table>

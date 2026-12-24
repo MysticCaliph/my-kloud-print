@@ -6,6 +6,29 @@ export const runtime = 'nodejs'
 
 const CODE_PATTERN = /^[A-Z0-9_-]{2,32}$/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function parseExpiresAtInput(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw === '') {
+    return { ok: true, value: null }
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Expiry date must be a valid date.' }
+  }
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    return { ok: true, value: null }
+  }
+  // If YYYY-MM-DD is provided, treat it as valid through end-of-day (23:59:59.999) in Bangladesh time (+06:00)
+  const normalized = DATE_ONLY_PATTERN.test(trimmed)
+    ? `${trimmed}T23:59:59.999+06:00`
+    : trimmed
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime())) {
+    return { ok: false, error: 'Enter a valid expiry date.' }
+  }
+  return { ok: true, value: parsed.toISOString() }
+}
 
 function jsonError(error: string, status: number) {
   return NextResponse.json({ success: false, error }, { status })
@@ -62,7 +85,7 @@ export async function GET() {
     await Promise.all([
       supabaseAdmin
         .from('promo_codes')
-        .select('id, code, discount_percent, max_uses_per_user, is_active, created_at')
+        .select('id, code, discount_percent, max_uses_per_user, is_active, expires_at, created_at')
         .order('created_at', { ascending: false }),
       supabaseAdmin
         .from('promo_code_redemptions')
@@ -71,6 +94,12 @@ export async function GET() {
 
   if (codesError) {
     console.error('Fetch promo codes failed:', codesError)
+    if (codesError.code === '42703') {
+      return jsonError(
+        'Database column "expires_at" is missing. Please run the latest promo_code_expiry SQL migration in Supabase.',
+        500,
+      )
+    }
     return jsonError(codesError.message, 500)
   }
 
@@ -102,6 +131,7 @@ export async function GET() {
         discountPercent: item.discount_percent,
         maxUsesPerUser: item.max_uses_per_user,
         isActive: item.is_active,
+        expiresAt: item.expires_at ?? null,
         createdAt: item.created_at,
         totalUses: stats?.totalUses ?? 0,
         uniqueUsers: stats?.uniqueUsers.size ?? 0,
@@ -116,7 +146,12 @@ export async function POST(request: Request) {
   if ('errorResponse' in auth) return auth.errorResponse
   const { user, supabaseAdmin } = auth
 
-  let body: { code?: unknown; discountPercent?: unknown; maxUsesPerUser?: unknown }
+  let body: {
+    code?: unknown
+    discountPercent?: unknown
+    maxUsesPerUser?: unknown
+    expiresAt?: unknown
+  }
   try {
     body = (await request.json()) as typeof body
   } catch {
@@ -147,21 +182,33 @@ export async function POST(request: Request) {
     maxUsesPerUser = parsedMax
   }
 
+  const parsedExpiry = parseExpiresAtInput(body.expiresAt)
+  if (!parsedExpiry.ok) {
+    return jsonError(parsedExpiry.error, 400)
+  }
+
   const { data: created, error } = await supabaseAdmin
     .from('promo_codes')
     .insert({
       code: normalizedCode,
       discount_percent: discountPercent,
       max_uses_per_user: maxUsesPerUser,
+      expires_at: parsedExpiry.value,
       is_active: true,
       created_by: user.id,
     })
-    .select('id, code, discount_percent, max_uses_per_user, is_active, created_at')
+    .select('id, code, discount_percent, max_uses_per_user, is_active, expires_at, created_at')
     .single()
 
   if (error) {
     if (error.code === '23505') {
       return jsonError(`Redeem code "${normalizedCode}" already exists.`, 409)
+    }
+    if (error.code === '42703') {
+      return jsonError(
+        'Database column "expires_at" is missing. Please run the promo_code_expiry SQL migration in Supabase.',
+        500,
+      )
     }
     console.error('Create promo code failed:', error)
     return jsonError(error.message, 500)
@@ -176,6 +223,7 @@ export async function POST(request: Request) {
         discountPercent: created.discount_percent,
         maxUsesPerUser: created.max_uses_per_user,
         isActive: created.is_active,
+        expiresAt: created.expires_at ?? null,
         createdAt: created.created_at,
         totalUses: 0,
         uniqueUsers: 0,
@@ -196,6 +244,7 @@ export async function PATCH(request: Request) {
     isActive?: unknown
     discountPercent?: unknown
     maxUsesPerUser?: unknown
+    expiresAt?: unknown
   }
   try {
     body = (await request.json()) as typeof body
@@ -228,6 +277,13 @@ export async function PATCH(request: Request) {
       }
       updates.max_uses_per_user = parsed
     }
+  }
+  if (body.expiresAt !== undefined) {
+    const parsedExpiry = parseExpiresAtInput(body.expiresAt)
+    if (!parsedExpiry.ok) {
+      return jsonError(parsedExpiry.error, 400)
+    }
+    updates.expires_at = parsedExpiry.value
   }
 
   if (Object.keys(updates).length === 0) {
