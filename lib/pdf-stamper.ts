@@ -32,6 +32,8 @@ export interface OfficialReceiptData {
   promo_code?: string | null
   discount_percent?: number
   discount_poisha?: number | bigint
+  admin_discount_poisha?: number | bigint
+  admin_discount_label?: string | null
   delivery_option?: string | null
   delivery_address?: string | null
   delivery_notes?: string | null
@@ -198,10 +200,13 @@ interface ComputedOrderBreakdown {
   copiesVal: number
   effectiveOrderAmountPoisha: number
   discountPoisha: number
+  adminDiscountPoisha: number
+  adminDiscountLabel: string | null
   effectiveDeliveryPoisha: number
   totalPoisha: number
   orderAmountTk: string
   discountTk: string
+  adminDiscountTk: string
   deliveryFeeTk: string
   totalTk: string
   formattedOrderDate: string
@@ -248,14 +253,17 @@ function computeOrderBreakdown(data: OfficialReceiptData): ComputedOrderBreakdow
       : Math.max(0, totalPoisha - computedPrintPoisha)
 
   const discountPoisha = Math.max(0, Number(data.discount_poisha ?? 0))
+  const adminDiscountPoisha = Math.max(0, Number(data.admin_discount_poisha ?? 0))
+  const adminDiscountLabel = data.admin_discount_label?.trim() || null
+  const totalAllDiscountsPoisha = discountPoisha + adminDiscountPoisha
   const effectiveDeliveryPoisha =
     computedDeliveryPoisha > 0
       ? computedDeliveryPoisha
-      : Math.max(0, totalPoisha + discountPoisha - computedPrintPoisha)
+      : Math.max(0, totalPoisha + totalAllDiscountsPoisha - computedPrintPoisha)
 
   const effectiveOrderAmountPoisha = Math.max(
     0,
-    totalPoisha + discountPoisha - effectiveDeliveryPoisha,
+    totalPoisha + totalAllDiscountsPoisha - effectiveDeliveryPoisha,
   )
 
   return {
@@ -269,10 +277,13 @@ function computeOrderBreakdown(data: OfficialReceiptData): ComputedOrderBreakdow
     copiesVal,
     effectiveOrderAmountPoisha,
     discountPoisha,
+    adminDiscountPoisha,
+    adminDiscountLabel,
     effectiveDeliveryPoisha,
     totalPoisha,
     orderAmountTk: (effectiveOrderAmountPoisha / 100).toFixed(2),
     discountTk: (discountPoisha / 100).toFixed(2),
+    adminDiscountTk: (adminDiscountPoisha / 100).toFixed(2),
     deliveryFeeTk: (effectiveDeliveryPoisha / 100).toFixed(2),
     totalTk: (totalPoisha / 100).toFixed(2),
     formattedOrderDate: formatReceiptDate(data.created_at),
@@ -608,8 +619,14 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
   if (info.discountPoisha > 0) {
     const promoLabel = info.promoCode
       ? `Promo (${info.promoCode} -${info.discountPercent}%)`
-      : `Promo Discount`
+      : info.discountPercent > 0
+        ? `Special Off (-${info.discountPercent}%)`
+        : `Promo Discount`
     paymentRows.push([promoLabel, `-BDT ${info.discountTk}`])
+  }
+  if (info.adminDiscountPoisha > 0) {
+    const cashbackLabel = info.adminDiscountLabel || 'Cashback / Special Off'
+    paymentRows.push([cashbackLabel, `-BDT ${info.adminDiscountTk}`])
   }
   paymentRows.push(['Delivery / Service Fee', `BDT ${info.deliveryFeeTk}`])
 
@@ -667,7 +684,9 @@ export async function createOfficialReceiptPdfBytes(data: OfficialReceiptData): 
       const valueFontSize = 8.4
       const valueFont = boldValues ? courierBold : courier
 
-      page.drawText(label, {
+      const maxLeftColWidth = midX - marginLeft - 8
+      const fittedLabel = fitTextToWidth(label, courier, labelFontSize, maxLeftColWidth)
+      page.drawText(fittedLabel, {
         x: marginLeft + 4,
         y: rowTextY,
         size: labelFontSize,
@@ -795,11 +814,16 @@ export async function createCombinedOfficialReceiptPdfBytes(
     0,
   )
   const sumDiscountPoisha = breakdowns.reduce((sum, b) => sum + b.discountPoisha, 0)
+  const sumAdminDiscountPoisha = breakdowns.reduce((sum, b) => sum + b.adminDiscountPoisha, 0)
+  const firstAdminLabel =
+    breakdowns.find((b) => b.adminDiscountPoisha > 0 && b.adminDiscountLabel)?.adminDiscountLabel ||
+    'Cashback / Special Off'
   const sumDeliveryPoisha = breakdowns.reduce((sum, b) => sum + b.effectiveDeliveryPoisha, 0)
   const sumTotalPoisha = breakdowns.reduce((sum, b) => sum + b.totalPoisha, 0)
 
   const sumOrderAmountTk = (sumOrderAmountPoisha / 100).toFixed(2)
   const sumDiscountTk = (sumDiscountPoisha / 100).toFixed(2)
+  const sumAdminDiscountTk = (sumAdminDiscountPoisha / 100).toFixed(2)
   const sumDeliveryTk = (sumDeliveryPoisha / 100).toFixed(2)
   const sumTotalTk = (sumTotalPoisha / 100).toFixed(2)
 
@@ -816,7 +840,10 @@ export async function createCombinedOfficialReceiptPdfBytes(
     ['Orders Subtotal', `BDT ${sumOrderAmountTk}`],
   ]
   if (sumDiscountPoisha > 0) {
-    paymentRows.push(['Promo Discount', `-BDT ${sumDiscountTk}`])
+    paymentRows.push(['Promo / % Discount', `-BDT ${sumDiscountTk}`])
+  }
+  if (sumAdminDiscountPoisha > 0) {
+    paymentRows.push([firstAdminLabel, `-BDT ${sumAdminDiscountTk}`])
   }
   paymentRows.push(['Delivery / Service Fee', `BDT ${sumDeliveryTk}`])
 
@@ -825,8 +852,11 @@ export async function createCombinedOfficialReceiptPdfBytes(
     const extras: string[] = []
     if (b.discountPoisha > 0) {
       extras.push(
-        b.promoCode ? `Promo ${b.promoCode} (-BDT ${b.discountTk})` : `Promo -BDT ${b.discountTk}`,
+        b.promoCode ? `Promo ${b.promoCode} (-BDT ${b.discountTk})` : `Off -BDT ${b.discountTk}`,
       )
+    }
+    if (b.adminDiscountPoisha > 0) {
+      extras.push(`Cashback -BDT ${b.adminDiscountTk}`)
     }
     if (b.printingNotesDisplay) {
       extras.push(`Note: ${b.printingNotesDisplay}`)
@@ -938,7 +968,9 @@ export async function createCombinedOfficialReceiptPdfBytes(
       const rowTextY = cursorY - 12.5
       const fontSize = 8.4
 
-      page.drawText(label, {
+      const maxLeftColWidth = midX - marginLeft - 8
+      const fittedLabel = fitTextToWidth(label, courier, fontSize, maxLeftColWidth)
+      page.drawText(fittedLabel, {
         x: marginLeft + 4,
         y: rowTextY,
         size: fontSize,

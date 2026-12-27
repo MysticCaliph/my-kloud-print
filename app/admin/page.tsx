@@ -26,6 +26,7 @@ import {
 import { Navbar } from '@/components/Navbar'
 import { EditOrderModal, type EditableAdminOrder } from '@/components/admin/edit-order-modal'
 import { ManualOrderModal } from '@/components/admin/manual-order-modal'
+import { StampEditorModal, type StampTargetOrder } from '@/components/admin/stamp-editor-modal'
 import { normalizeSlidesPerPage, type SlidesPerPage } from '@/lib/print'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
@@ -37,6 +38,7 @@ type PaperSize = 'A4' | 'Legal'
 
 interface PrintOrder {
   id: string
+  userId: string | null
   token: string
   customerName: string
   phone: string
@@ -53,6 +55,8 @@ interface PrintOrder {
   totalPoisha: number
   promoCode: string | null
   discountPercent: number
+  adminDiscountPoisha: number
+  adminDiscountLabel: string | null
   status: OrderStatus
   placedAt: string
 }
@@ -180,6 +184,7 @@ export default function AdminPage() {
   const [filter, setFilter] = useState<StatusFilter>('ALL')
   const [isManualOrderOpen, setIsManualOrderOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableAdminOrder | null>(null)
+  const [stampTargetOrders, setStampTargetOrders] = useState<StampTargetOrder[]>([])
   const [manualOrderNotice, setManualOrderNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
@@ -235,6 +240,7 @@ export default function AdminPage() {
 
           return {
             id: job.id,
+            userId: job.user_id ?? null,
             token: job.token,
             customerName,
             phone: job.customer_phone ?? '',
@@ -251,6 +257,8 @@ export default function AdminPage() {
             totalPoisha: Number(job.total_cost_poisha ?? 0),
             promoCode: job.promo_code ?? null,
             discountPercent: Number(job.discount_percent ?? 0),
+            adminDiscountPoisha: Number(job.admin_discount_poisha ?? 0),
+            adminDiscountLabel: job.admin_discount_label ?? null,
             status: normalizeStatus(job.status),
             placedAt: job.created_at,
           }
@@ -377,13 +385,34 @@ export default function AdminPage() {
     }
   }
 
+  function toStampTargetOrder(order: PrintOrder): StampTargetOrder {
+    return {
+      id: order.id,
+      userId: order.userId,
+      token: order.token,
+      customerName: order.customerName,
+      phone: order.phone,
+      deliveryOption: order.deliveryOption,
+      deliveryAddress: order.deliveryAddress,
+      deliveryNotes: order.deliveryNotes,
+      pages: order.pages,
+      paperSize: order.paperSize,
+      printSide: order.printSide,
+      slidesPerPage: order.slidesPerPage,
+      copies: order.copies,
+      promoCode: order.promoCode,
+      discountPercent: order.discountPercent,
+      adminDiscountPoisha: order.adminDiscountPoisha,
+      adminDiscountLabel: order.adminDiscountLabel,
+      total: order.total,
+      totalPoisha: order.totalPoisha,
+      status: order.status,
+    }
+  }
+
   function handleDownloadCombinedStamp() {
-    if (selectedOrderIds.length === 0) return
-    const url =
-      selectedOrderIds.length === 1
-        ? `/api/print/stamp?id=${encodeURIComponent(selectedOrderIds[0])}`
-        : `/api/print/stamp?ids=${encodeURIComponent(selectedOrderIds.join(','))}`
-    window.open(url, '_blank')
+    if (selectedOrders.length === 0) return
+    setStampTargetOrders(selectedOrders.map(toStampTargetOrder))
   }
 
   async function handleStatusUpdate(jobId: string, newStatus: string) {
@@ -788,6 +817,11 @@ export default function AdminPage() {
                             {order.promoCode} (-{order.discountPercent}%)
                           </span>
                         )}
+                        {order.adminDiscountPoisha > 0 && (
+                          <span className="mt-1 block w-fit rounded border border-teal-400/30 bg-teal-400/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-200">
+                            Off -{formatBDT(order.adminDiscountPoisha / 100)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 align-middle">
                         <StatusBadge status={order.status} />
@@ -796,7 +830,7 @@ export default function AdminPage() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => window.open(`/api/print/stamp?id=${order.id}`, '_blank')}
+                            onClick={() => setStampTargetOrders([toStampTargetOrder(order)])}
                             className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] bg-[#151e2b] px-3 text-xs font-medium text-slate-300 transition-colors hover:border-teal-300/30 hover:bg-teal-300/[0.06] hover:text-teal-100"
                           >
                             <ArrowDownToLine className="size-3.5" aria-hidden="true" />
@@ -821,6 +855,8 @@ export default function AdminPage() {
                                   copies: order.copies,
                                   promoCode: order.promoCode,
                                   discountPercent: order.discountPercent,
+                                  adminDiscountPoisha: order.adminDiscountPoisha,
+                                  adminDiscountLabel: order.adminDiscountLabel,
                                   total: order.total,
                                   totalPoisha: order.totalPoisha,
                                 })
@@ -937,6 +973,14 @@ export default function AdminPage() {
         order={editingOrder}
         onClose={() => setEditingOrder(null)}
         onSaved={(msg) => {
+          setManualOrderNotice(msg)
+          void fetchPrintJobs()
+        }}
+      />
+      <StampEditorModal
+        orders={stampTargetOrders}
+        onClose={() => setStampTargetOrders([])}
+        onCompleted={(msg) => {
           setManualOrderNotice(msg)
           void fetchPrintJobs()
         }}

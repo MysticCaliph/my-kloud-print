@@ -13,18 +13,19 @@ export const runtime = 'nodejs'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PAGES = 2000
+const MAX_BATCH_ORDERS = 50
 
 function jsonError(error: string, status: number) {
   return NextResponse.json({ success: false, error }, { status })
 }
 
-export async function PATCH(request: Request) {
+async function authorizeOperator() {
   let supabase
   try {
     supabase = await createSupabaseServerClient()
   } catch (error) {
     console.error('Admin edit order auth config error:', error)
-    return jsonError('Authentication is not configured on the server.', 503)
+    return { errorResponse: jsonError('Authentication is not configured on the server.', 503) }
   }
 
   const {
@@ -32,7 +33,7 @@ export async function PATCH(request: Request) {
     error: authError,
   } = await supabase.auth.getUser()
   if (authError || !user) {
-    return jsonError('User not authenticated.', 401)
+    return { errorResponse: jsonError('User not authenticated.', 401) }
   }
 
   let supabaseAdmin
@@ -40,7 +41,7 @@ export async function PATCH(request: Request) {
     supabaseAdmin = createSupabaseAdminClient()
   } catch (error) {
     console.error('Admin edit order client error:', error)
-    return jsonError('Order editing service is not configured on the server.', 503)
+    return { errorResponse: jsonError('Order editing service is not configured on the server.', 503) }
   }
 
   const { data: operator, error: operatorError } = await supabaseAdmin
@@ -51,11 +52,19 @@ export async function PATCH(request: Request) {
 
   if (operatorError) {
     console.error('Admin edit order operator check error:', operatorError)
-    return jsonError('Could not verify operator access.', 503)
+    return { errorResponse: jsonError('Could not verify operator access.', 503) }
   }
   if (operator?.role !== 'operator' && operator?.role !== 'admin') {
-    return jsonError('Unauthorized: Operator access required.', 403)
+    return { errorResponse: jsonError('Unauthorized: Operator access required.', 403) }
   }
+
+  return { user, supabaseAdmin }
+}
+
+export async function PATCH(request: Request) {
+  const auth = await authorizeOperator()
+  if ('errorResponse' in auth) return auth.errorResponse
+  const { supabaseAdmin } = auth
 
   let body: Record<string, unknown>
   try {
@@ -92,10 +101,32 @@ export async function PATCH(request: Request) {
     typeof body.deliveryAddress === 'string' ? body.deliveryAddress.trim().slice(0, 200) : ''
   const deliveryNotes =
     typeof body.deliveryNotes === 'string' ? body.deliveryNotes.trim().slice(0, 500) : ''
+  const customerName =
+    typeof body.customerName === 'string' && body.customerName.trim()
+      ? body.customerName.trim().slice(0, 120)
+      : null
+  const customerPhone =
+    typeof body.customerPhone === 'string' && body.customerPhone.trim()
+      ? body.customerPhone.trim().slice(0, 40)
+      : null
   const discountPercent = Math.min(
     100,
     Math.max(0, Math.floor(Number(body.discountPercent) || 0)),
   )
+  const rawAdminDiscountPoisha =
+    body.adminDiscountPoisha !== undefined
+      ? Math.round(Number(body.adminDiscountPoisha) || 0)
+      : body.adminDiscountBdt !== undefined
+        ? Math.round((Number(body.adminDiscountBdt) || 0) * 100)
+        : 0
+  if (!Number.isFinite(rawAdminDiscountPoisha) || rawAdminDiscountPoisha < 0) {
+    return jsonError('Cashback / off amount must be 0 or greater.', 400)
+  }
+  const adminDiscountLabel =
+    typeof body.adminDiscountLabel === 'string' && body.adminDiscountLabel.trim()
+      ? body.adminDiscountLabel.trim().slice(0, 60)
+      : null
+  const acceptOrder = Boolean(body.acceptOrder)
 
   if (!Number.isSafeInteger(totalPages) || totalPages < 1 || totalPages > MAX_PAGES) {
     return jsonError(`Total pages must be between 1 and ${MAX_PAGES}.`, 400)
@@ -120,6 +151,12 @@ export async function PATCH(request: Request) {
     discountPercent,
   })
 
+  const clampedAdminDiscountPoisha = Math.min(
+    Math.max(0, rawAdminDiscountPoisha),
+    price.grandTotalPoisha,
+  )
+  const finalTotalPoisha = Math.max(0, price.grandTotalPoisha - clampedAdminDiscountPoisha)
+
   const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc('admin_edit_print_job', {
     p_job_id: jobId,
     p_total_pages: totalPages,
@@ -132,7 +169,12 @@ export async function PATCH(request: Request) {
     p_delivery_notes: deliveryNotes,
     p_discount_percent: price.discountPercent,
     p_discount_poisha: price.discountPoisha,
-    p_total_cost_poisha: price.grandTotalPoisha,
+    p_total_cost_poisha: finalTotalPoisha,
+    p_customer_name: customerName,
+    p_customer_phone: customerPhone,
+    p_admin_discount_poisha: clampedAdminDiscountPoisha,
+    p_admin_discount_label: clampedAdminDiscountPoisha > 0 ? adminDiscountLabel : null,
+    p_new_status: acceptOrder ? 'PRINTED' : null,
   })
 
   if (rpcError) {
@@ -145,12 +187,139 @@ export async function PATCH(request: Request) {
     old_total_poisha?: number
     new_total_poisha?: number
     delta_poisha?: number
+    wallet_adjusted?: boolean
   }
 
   return NextResponse.json({
     success: true,
     oldTotalPoisha: Number(result.old_total_poisha ?? 0),
-    newTotalPoisha: Number(result.new_total_poisha ?? price.grandTotalPoisha),
+    newTotalPoisha: Number(result.new_total_poisha ?? finalTotalPoisha),
     deltaPoisha: Number(result.delta_poisha ?? 0),
+    adminDiscountPoisha: clampedAdminDiscountPoisha,
+    walletAdjusted: Boolean(result.wallet_adjusted),
+  })
+}
+
+// Apply a combined cashback / flat off across multiple selected orders (for combined stamps)
+export async function POST(request: Request) {
+  const auth = await authorizeOperator()
+  if ('errorResponse' in auth) return auth.errorResponse
+  const { supabaseAdmin } = auth
+
+  let body: {
+    jobIds?: unknown
+    totalCashbackBdt?: unknown
+    adminDiscountLabel?: unknown
+    acceptOrders?: unknown
+  }
+  try {
+    body = (await request.json()) as typeof body
+  } catch {
+    return jsonError('Request must contain valid JSON.', 400)
+  }
+
+  const rawIds = Array.isArray(body.jobIds) ? body.jobIds : []
+  const jobIds = Array.from(
+    new Set(
+      rawIds
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter((v) => UUID_PATTERN.test(v)),
+    ),
+  )
+
+  if (jobIds.length === 0 || jobIds.length > MAX_BATCH_ORDERS) {
+    return jsonError(`Select between 1 and ${MAX_BATCH_ORDERS} valid orders.`, 400)
+  }
+
+  const requestedCashbackPoisha = Math.round((Number(body.totalCashbackBdt) || 0) * 100)
+  if (!Number.isFinite(requestedCashbackPoisha) || requestedCashbackPoisha < 0) {
+    return jsonError('Cashback / off amount must be 0 or greater.', 400)
+  }
+  const adminDiscountLabel =
+    typeof body.adminDiscountLabel === 'string' && body.adminDiscountLabel.trim()
+      ? body.adminDiscountLabel.trim().slice(0, 60)
+      : 'Cashback / Bundle Off'
+  const acceptOrders = Boolean(body.acceptOrders)
+
+  const { data: jobs, error: jobsError } = await supabaseAdmin
+    .from('print_jobs')
+    .select(
+      'id, status, total_pages, paper_size, print_side, slides_per_page, copies, delivery_option, delivery_address, delivery_notes, discount_percent, discount_poisha, admin_discount_poisha, total_cost_poisha',
+    )
+    .in('id', jobIds)
+
+  if (jobsError || !jobs || jobs.length === 0) {
+    return jsonError('Could not load the selected orders.', 404)
+  }
+
+  const jobsById = new Map(jobs.map((j) => [j.id, j]))
+  const orderedJobs = jobIds
+    .map((id) => jobsById.get(id))
+    .filter((j): j is (typeof jobs)[number] => Boolean(j))
+    .filter((j) => !['cancelled', 'canceled'].includes(String(j.status || '').toLowerCase()))
+
+  if (orderedJobs.length === 0) {
+    return jsonError('No editable (non-cancelled) orders were found.', 400)
+  }
+
+  // Distribute totalCashbackPoisha sequentially across the selected orders without going below 0
+  let remainingOffPoisha = requestedCashbackPoisha
+  let totalDeltaPoisha = 0
+  let updatedCount = 0
+
+  for (const job of orderedJobs) {
+    const currentTotalPoisha = Math.max(0, Number(job.total_cost_poisha ?? 0))
+    const existingAdminDiscount = Math.max(0, Number(job.admin_discount_poisha ?? 0))
+    const extraOffForThisJob = Math.min(remainingOffPoisha, currentTotalPoisha)
+    remainingOffPoisha -= extraOffForThisJob
+
+    const isPending = !['printed', 'dispatched', 'delivered', 'cancelled', 'canceled'].includes(
+      String(job.status || '').toLowerCase(),
+    )
+    const shouldUpdateStatus = acceptOrders && isPending
+
+    if (extraOffForThisJob === 0 && !shouldUpdateStatus) {
+      continue
+    }
+
+    const newAdminDiscountPoisha = existingAdminDiscount + extraOffForThisJob
+    const newTotalPoisha = Math.max(0, currentTotalPoisha - extraOffForThisJob)
+
+    const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc('admin_edit_print_job', {
+      p_job_id: job.id,
+      p_total_pages: job.total_pages,
+      p_paper_size: job.paper_size === 'LEGAL' ? 'Legal' : job.paper_size,
+      p_print_side: job.print_side === 'DUPLEX' ? 'DUPLEX' : 'SINGLE',
+      p_slides_per_page: normalizeSlidesPerPage(job.slides_per_page),
+      p_copies: job.copies,
+      p_delivery_option: job.delivery_option || 'Not specified (Customer skipped)',
+      p_delivery_address: job.delivery_address || '',
+      p_delivery_notes: job.delivery_notes || '',
+      p_discount_percent: Number(job.discount_percent ?? 0),
+      p_discount_poisha: Number(job.discount_poisha ?? 0),
+      p_total_cost_poisha: newTotalPoisha,
+      p_customer_name: null,
+      p_customer_phone: null,
+      p_admin_discount_poisha: newAdminDiscountPoisha,
+      p_admin_discount_label: newAdminDiscountPoisha > 0 ? adminDiscountLabel : null,
+      p_new_status: shouldUpdateStatus ? 'PRINTED' : null,
+    })
+
+    if (rpcError) {
+      console.error('Batch cashback RPC failed for job:', job.id, rpcError)
+      return jsonError(rpcError.message, 500)
+    }
+
+    const result = (rpcData ?? {}) as { delta_poisha?: number }
+    totalDeltaPoisha += Number(result.delta_poisha ?? 0)
+    updatedCount += 1
+  }
+
+  return NextResponse.json({
+    success: true,
+    updatedCount,
+    totalDeltaPoisha,
+    totalRefundedPoisha: totalDeltaPoisha < 0 ? Math.abs(totalDeltaPoisha) : 0,
   })
 }

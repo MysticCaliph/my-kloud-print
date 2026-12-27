@@ -48,7 +48,7 @@ function jsonError(message: string, status: number) {
 
 const MAX_COMBINED_ORDERS = 50
 const JOB_SELECT_FIELDS =
-  'id, token, user_id, customer_name, customer_phone, delivery_option, delivery_address, delivery_notes, total_pages, paper_size, color_mode, print_side, slides_per_page, upload_method, copies, total_cost_poisha, promo_code, discount_percent, discount_poisha, created_at, original_filename'
+  'id, token, user_id, customer_name, customer_phone, delivery_option, delivery_address, delivery_notes, total_pages, paper_size, color_mode, print_side, slides_per_page, upload_method, copies, total_cost_poisha, promo_code, discount_percent, discount_poisha, admin_discount_poisha, admin_discount_label, created_at, original_filename'
 
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams
@@ -194,6 +194,8 @@ export async function GET(request: Request) {
         promo_code: job.promo_code,
         discount_percent: job.discount_percent,
         discount_poisha: job.discount_poisha,
+        admin_discount_poisha: job.admin_discount_poisha,
+        admin_discount_label: job.admin_discount_label,
         delivery_option: job.delivery_option,
         delivery_address: job.delivery_address,
         delivery_notes: job.delivery_notes,

@@ -23,6 +23,8 @@ export interface AccountPrintOrder {
   promoCode?: string | null
   discountPercent?: number
   discountPoisha?: number
+  adminDiscountPoisha?: number
+  adminDiscountLabel?: string | null
   total: number
   status: 'QUEUED' | 'PRINTED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
   fileStoragePath?: string | null

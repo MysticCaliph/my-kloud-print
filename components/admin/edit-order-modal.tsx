@@ -30,6 +30,8 @@ export interface EditableAdminOrder {
   copies: number
   promoCode: string | null
   discountPercent: number
+  adminDiscountPoisha: number
+  adminDiscountLabel: string | null
   total: number
   totalPoisha: number
 }
@@ -64,6 +66,8 @@ export function EditOrderModal({
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [deliveryNotes, setDeliveryNotes] = useState('')
   const [discountPercent, setDiscountPercent] = useState('0')
+  const [adminDiscountBdt, setAdminDiscountBdt] = useState('0')
+  const [adminDiscountLabel, setAdminDiscountLabel] = useState('Cashback / Special Off')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -78,6 +82,12 @@ export function EditOrderModal({
     setDeliveryAddress(order.deliveryAddress ?? '')
     setDeliveryNotes(order.deliveryNotes ?? '')
     setDiscountPercent(String(order.discountPercent ?? 0))
+    setAdminDiscountBdt(
+      order.adminDiscountPoisha > 0
+        ? String(Number((order.adminDiscountPoisha / 100).toFixed(2)))
+        : '0',
+    )
+    setAdminDiscountLabel(order.adminDiscountLabel?.trim() || 'Cashback / Special Off')
     setError(null)
     void fetch('/api/receiving-places')
       .then((res) => res.json() as Promise<{ success?: boolean; places?: ReceivingPlace[] }>)
@@ -112,7 +122,13 @@ export function EditOrderModal({
       : null
 
   const oldTotalPoisha = order.totalPoisha
-  const newTotalPoisha = price?.grandTotalPoisha ?? oldTotalPoisha
+  const requestedFlatOffPoisha = Math.max(0, Math.round((Number(adminDiscountBdt) || 0) * 100))
+  const clampedFlatOffPoisha = price
+    ? Math.min(requestedFlatOffPoisha, price.grandTotalPoisha)
+    : requestedFlatOffPoisha
+  const newTotalPoisha = price
+    ? Math.max(0, price.grandTotalPoisha - clampedFlatOffPoisha)
+    : oldTotalPoisha
   const deltaPoisha = newTotalPoisha - oldTotalPoisha
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -140,6 +156,8 @@ export function EditOrderModal({
           deliveryAddress: isCustomPlace ? deliveryAddress.trim() : '',
           deliveryNotes: deliveryNotes.trim(),
           discountPercent: discountPct,
+          adminDiscountPoisha: clampedFlatOffPoisha,
+          adminDiscountLabel: adminDiscountLabel.trim() || 'Cashback / Special Off',
         }),
       })
       const result = (await response.json()) as {
@@ -331,6 +349,32 @@ export function EditOrderModal({
             </label>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[150px_1fr]">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium text-emerald-300">Flat Off / Cashback (৳)</span>
+              <input
+                type="number"
+                min={0}
+                max={price ? Number((price.grandTotalPoisha / 100).toFixed(2)) : 10000}
+                step="0.5"
+                value={adminDiscountBdt}
+                onChange={(e) => setAdminDiscountBdt(e.target.value)}
+                className="h-10 rounded-lg border border-emerald-400/30 bg-[#0b111b] px-3 font-mono text-sm text-slate-100 outline-none focus:border-emerald-300"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium text-slate-200">Cashback Label on Stamp</span>
+              <input
+                type="text"
+                maxLength={60}
+                value={adminDiscountLabel}
+                onChange={(e) => setAdminDiscountLabel(e.target.value)}
+                placeholder="Cashback / Special Off"
+                className="h-10 rounded-lg border border-white/[0.12] bg-[#0b111b] px-3 text-sm text-slate-100 outline-none focus:border-teal-300/50"
+              />
+            </label>
+          </div>
+
           {isCustomPlace && (
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium text-amber-300">
@@ -370,6 +414,12 @@ export function EditOrderModal({
               <div className="flex items-center justify-between text-emerald-400">
                 <span>Discount ({price.discountPercent}% off)</span>
                 <span className="font-mono">- {formatBDT(price.discount)}</span>
+              </div>
+            )}
+            {clampedFlatOffPoisha > 0 && (
+              <div className="flex items-center justify-between text-emerald-300">
+                <span>{adminDiscountLabel.trim() || 'Cashback / Special Off'}</span>
+                <span className="font-mono">- {formatBDT(clampedFlatOffPoisha / 100)}</span>
               </div>
             )}
             <div className="flex items-center justify-between text-slate-400">
