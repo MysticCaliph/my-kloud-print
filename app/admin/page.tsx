@@ -640,8 +640,8 @@ export default function AdminPage() {
                 >
                   <ArrowDownToLine className="size-3.5" aria-hidden="true" />
                   {selectedOrderIds.length === 1
-                    ? 'Download PDF Stamp'
-                    : `Download Combined Stamp (${selectedOrderIds.length})`}
+                    ? 'Edit / Download PDF Stamp'
+                    : `Edit / Download Combined Stamp (${selectedOrderIds.length})`}
                 </button>
                 <button
                   type="button"

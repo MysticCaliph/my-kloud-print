@@ -200,15 +200,32 @@ export async function PATCH(request: Request) {
   })
 }
 
-// Apply a combined cashback / flat off across multiple selected orders (for combined stamps)
+// Apply edits, % discount, and/or flat cashback across multiple selected orders (for combined stamps)
 export async function POST(request: Request) {
   const auth = await authorizeOperator()
   if ('errorResponse' in auth) return auth.errorResponse
   const { supabaseAdmin } = auth
 
+  interface BatchOrderEditInput {
+    jobId?: unknown
+    totalPages?: unknown
+    paperSize?: unknown
+    printSide?: unknown
+    slidesPerPage?: unknown
+    copies?: unknown
+    deliveryOption?: unknown
+    deliveryAddress?: unknown
+    deliveryNotes?: unknown
+    discountPercent?: unknown
+    adminDiscountPoisha?: unknown
+  }
+
   let body: {
+    orders?: BatchOrderEditInput[]
     jobIds?: unknown
     totalCashbackBdt?: unknown
+    customerName?: unknown
+    customerPhone?: unknown
     adminDiscountLabel?: unknown
     acceptOrders?: unknown
   }
@@ -218,6 +235,183 @@ export async function POST(request: Request) {
     return jsonError('Request must contain valid JSON.', 400)
   }
 
+  const sharedCustomerName =
+    typeof body.customerName === 'string' && body.customerName.trim()
+      ? body.customerName.trim().slice(0, 120)
+      : null
+  const sharedCustomerPhone =
+    typeof body.customerPhone === 'string' && body.customerPhone.trim()
+      ? body.customerPhone.trim().slice(0, 40)
+      : null
+  const adminDiscountLabel =
+    typeof body.adminDiscountLabel === 'string' && body.adminDiscountLabel.trim()
+      ? body.adminDiscountLabel.trim().slice(0, 60)
+      : 'Cashback / Bundle Off'
+  const acceptOrders = Boolean(body.acceptOrders)
+
+  // Full per-order payload from Combined Stamp Editor Modal
+  if (Array.isArray(body.orders) && body.orders.length > 0) {
+    if (body.orders.length > MAX_BATCH_ORDERS) {
+      return jsonError(`Select at most ${MAX_BATCH_ORDERS} orders at a time.`, 400)
+    }
+
+    const parsedItems: Array<{
+      jobId: string
+      totalPages: number
+      paperSize: PaperSize
+      printSide: 'SINGLE' | 'DUPLEX'
+      slidesPerPage: ReturnType<typeof normalizeSlidesPerPage>
+      copies: number
+      deliveryOption: string
+      deliveryAddress: string
+      deliveryNotes: string
+      discountPercent: number
+      requestedAdminDiscountPoisha: number
+    }> = []
+
+    const seenIds = new Set<string>()
+    for (const item of body.orders) {
+      const jobId = typeof item.jobId === 'string' ? item.jobId.trim() : ''
+      if (!UUID_PATTERN.test(jobId) || seenIds.has(jobId)) {
+        return jsonError('Every order must have a valid, unique job ID.', 400)
+      }
+      seenIds.add(jobId)
+
+      const totalPages = Number(item.totalPages)
+      const copies = Number(item.copies)
+      if (!Number.isSafeInteger(totalPages) || totalPages < 1 || totalPages > MAX_PAGES) {
+        return jsonError(`Total pages must be between 1 and ${MAX_PAGES}.`, 400)
+      }
+      if (!Number.isSafeInteger(copies) || copies < 1 || copies > MAX_COPIES) {
+        return jsonError(`Copies must be between 1 and ${MAX_COPIES}.`, 400)
+      }
+
+      const rawPaper = typeof item.paperSize === 'string' ? item.paperSize.trim() : ''
+      const paperSize: PaperSize = rawPaper.toUpperCase() === 'LEGAL' ? 'Legal' : 'A4'
+      const printSide: 'SINGLE' | 'DUPLEX' =
+        typeof item.printSide === 'string' && item.printSide.toUpperCase() === 'DUPLEX'
+          ? 'DUPLEX'
+          : 'SINGLE'
+      const slidesPerPage = normalizeSlidesPerPage(item.slidesPerPage)
+      const deliveryOption =
+        typeof item.deliveryOption === 'string' && item.deliveryOption.trim()
+          ? item.deliveryOption.trim().slice(0, 200)
+          : 'Not specified (Customer skipped)'
+      const deliveryAddress =
+        typeof item.deliveryAddress === 'string' ? item.deliveryAddress.trim().slice(0, 200) : ''
+      if (isCustomDeliveryOption(deliveryOption) && !deliveryAddress) {
+        return jsonError(
+          'Enter a custom delivery location / place name for "Any Other Place (Charge Applicable)".',
+          400,
+        )
+      }
+      const deliveryNotes =
+        typeof item.deliveryNotes === 'string' ? item.deliveryNotes.trim().slice(0, 500) : ''
+      const discountPercent = Math.min(
+        100,
+        Math.max(0, Math.floor(Number(item.discountPercent) || 0)),
+      )
+      const requestedAdminDiscountPoisha = Math.max(
+        0,
+        Math.round(Number(item.adminDiscountPoisha) || 0),
+      )
+
+      parsedItems.push({
+        jobId,
+        totalPages,
+        paperSize,
+        printSide,
+        slidesPerPage,
+        copies,
+        deliveryOption,
+        deliveryAddress,
+        deliveryNotes,
+        discountPercent,
+        requestedAdminDiscountPoisha,
+      })
+    }
+
+    const { data: existingJobs, error: lookupError } = await supabaseAdmin
+      .from('print_jobs')
+      .select('id, status')
+      .in(
+        'id',
+        parsedItems.map((i) => i.jobId),
+      )
+
+    if (lookupError || !existingJobs) {
+      return jsonError('Could not load selected orders.', 500)
+    }
+
+    const statusById = new Map(existingJobs.map((j) => [j.id, String(j.status || '')]))
+    let totalDeltaPoisha = 0
+    let updatedCount = 0
+
+    for (const item of parsedItems) {
+      const currentStatus = (statusById.get(item.jobId) || '').toLowerCase()
+      if (!statusById.has(item.jobId) || currentStatus === 'cancelled' || currentStatus === 'canceled') {
+        continue
+      }
+
+      const price = calculatePrice(item.totalPages, {
+        color: 'bw',
+        paperSize: item.paperSize,
+        side: item.printSide === 'DUPLEX' ? 'duplex' : 'single',
+        slidesPerPage: item.slidesPerPage,
+        copies: item.copies,
+        deliveryOption: item.deliveryOption,
+        discountPercent: item.discountPercent,
+      })
+
+      const clampedAdminDiscountPoisha = Math.min(
+        item.requestedAdminDiscountPoisha,
+        price.grandTotalPoisha,
+      )
+      const finalTotalPoisha = Math.max(0, price.grandTotalPoisha - clampedAdminDiscountPoisha)
+      const isPending = !['printed', 'dispatched', 'delivered', 'cancelled', 'canceled'].includes(
+        currentStatus,
+      )
+
+      const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc('admin_edit_print_job', {
+        p_job_id: item.jobId,
+        p_total_pages: item.totalPages,
+        p_paper_size: item.paperSize,
+        p_print_side: item.printSide,
+        p_slides_per_page: item.slidesPerPage,
+        p_copies: item.copies,
+        p_delivery_option: item.deliveryOption,
+        p_delivery_address: isCustomDeliveryOption(item.deliveryOption) ? item.deliveryAddress : '',
+        p_delivery_notes: item.deliveryNotes,
+        p_discount_percent: price.discountPercent,
+        p_discount_poisha: price.discountPoisha,
+        p_total_cost_poisha: finalTotalPoisha,
+        p_customer_name: sharedCustomerName,
+        p_customer_phone: sharedCustomerPhone,
+        p_admin_discount_poisha: clampedAdminDiscountPoisha,
+        p_admin_discount_label: clampedAdminDiscountPoisha > 0 ? adminDiscountLabel : null,
+        p_new_status: acceptOrders && isPending ? 'PRINTED' : null,
+      })
+
+      if (rpcError) {
+        console.error('Combined edit RPC failed for job:', item.jobId, rpcError)
+        const status = rpcError.message.toLowerCase().includes('insufficient') ? 400 : 500
+        return jsonError(rpcError.message, status)
+      }
+
+      const result = (rpcData ?? {}) as { delta_poisha?: number }
+      totalDeltaPoisha += Number(result.delta_poisha ?? 0)
+      updatedCount += 1
+    }
+
+    return NextResponse.json({
+      success: true,
+      updatedCount,
+      totalDeltaPoisha,
+      totalRefundedPoisha: totalDeltaPoisha < 0 ? Math.abs(totalDeltaPoisha) : 0,
+    })
+  }
+
+  // Fallback legacy simple batch cashback payload ({ jobIds, totalCashbackBdt })
   const rawIds = Array.isArray(body.jobIds) ? body.jobIds : []
   const jobIds = Array.from(
     new Set(
@@ -236,11 +430,6 @@ export async function POST(request: Request) {
   if (!Number.isFinite(requestedCashbackPoisha) || requestedCashbackPoisha < 0) {
     return jsonError('Cashback / off amount must be 0 or greater.', 400)
   }
-  const adminDiscountLabel =
-    typeof body.adminDiscountLabel === 'string' && body.adminDiscountLabel.trim()
-      ? body.adminDiscountLabel.trim().slice(0, 60)
-      : 'Cashback / Bundle Off'
-  const acceptOrders = Boolean(body.acceptOrders)
 
   const { data: jobs, error: jobsError } = await supabaseAdmin
     .from('print_jobs')
@@ -263,7 +452,6 @@ export async function POST(request: Request) {
     return jsonError('No editable (non-cancelled) orders were found.', 400)
   }
 
-  // Distribute totalCashbackPoisha sequentially across the selected orders without going below 0
   let remainingOffPoisha = requestedCashbackPoisha
   let totalDeltaPoisha = 0
   let updatedCount = 0
@@ -299,8 +487,8 @@ export async function POST(request: Request) {
       p_discount_percent: Number(job.discount_percent ?? 0),
       p_discount_poisha: Number(job.discount_poisha ?? 0),
       p_total_cost_poisha: newTotalPoisha,
-      p_customer_name: null,
-      p_customer_phone: null,
+      p_customer_name: sharedCustomerName,
+      p_customer_phone: sharedCustomerPhone,
       p_admin_discount_poisha: newAdminDiscountPoisha,
       p_admin_discount_label: newAdminDiscountPoisha > 0 ? adminDiscountLabel : null,
       p_new_status: shouldUpdateStatus ? 'PRINTED' : null,
