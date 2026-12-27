@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { redirect } from 'next/navigation'
+import { AdminShell } from '@/components/admin/admin-shell'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
@@ -24,5 +25,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     redirect('/')
   }
 
-  return children
+  return <AdminShell>{children}</AdminShell>
 }

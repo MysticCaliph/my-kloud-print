@@ -6,26 +6,22 @@ import { Fragment } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpRight,
-  BookOpen,
   Check,
   ChevronDown,
   CircleDollarSign,
   Clock3,
   FileText,
-  MapPin,
+  LayoutGrid,
   PackageCheck,
   Pencil,
   Phone,
   Plus,
   Printer,
   Search,
-  Tag,
   Truck,
   UserRound,
 } from 'lucide-react'
-import { Navbar } from '@/components/Navbar'
 import { EditOrderModal, type EditableAdminOrder } from '@/components/admin/edit-order-modal'
-import { EcoSheetModal } from '@/components/admin/eco-sheet-modal'
 import { ManualOrderModal } from '@/components/admin/manual-order-modal'
 import { StampEditorModal, type StampTargetOrder } from '@/components/admin/stamp-editor-modal'
 import { normalizeSlidesPerPage, type SlidesPerPage } from '@/lib/print'
@@ -186,10 +182,6 @@ export default function AdminPage() {
   const [isManualOrderOpen, setIsManualOrderOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableAdminOrder | null>(null)
   const [stampTargetOrders, setStampTargetOrders] = useState<StampTargetOrder[]>([])
-  const [ecoSheetModalState, setEcoSheetModalState] = useState<{
-    orders: PrintOrder[]
-    perPage: 4 | 6
-  } | null>(null)
   const [manualOrderNotice, setManualOrderNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
@@ -420,11 +412,6 @@ export default function AdminPage() {
     setStampTargetOrders(selectedOrders.map(toStampTargetOrder))
   }
 
-  function handlePrintEcoStampSheet(perPage: 4 | 6) {
-    if (selectedOrders.length === 0) return
-    setEcoSheetModalState({ orders: selectedOrders, perPage })
-  }
-
   function handleSelectPendingOrders() {
     const pendingIds = visibleOrders
       .filter((order) => order.status === 'PENDING')
@@ -468,69 +455,32 @@ export default function AdminPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#090d16] text-slate-100">
-      <Navbar />
-      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-4">
-            <div>
+    <main className="text-slate-100">
+      <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
             <span className="rounded-md border border-white/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-[0.13em] text-slate-500">
               OPERATOR
             </span>
             <h1 className="mt-2 text-xl font-semibold tracking-tight text-white sm:text-2xl">
               Print shop dashboard
             </h1>
-            </div>
-            <Link
-              href="/admin/credits"
-              className="inline-flex h-10 items-center rounded-lg border border-teal-300/20 bg-teal-300/10 px-3.5 text-sm font-medium text-teal-100 transition-colors hover:bg-teal-300/15"
-            >
-              Manage User Credits
-            </Link>
-            <Link
-              href="/admin/promo-codes"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3.5 text-sm font-medium text-emerald-100 transition-colors hover:bg-emerald-300/15"
-            >
-              <Tag className="size-4" aria-hidden="true" />
-              Promo Codes
-            </Link>
-            <Link
-              href="/admin/receiving-places"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-violet-300/20 bg-violet-300/10 px-3.5 text-sm font-medium text-violet-100 transition-colors hover:bg-violet-300/15"
-            >
-              <MapPin className="size-4" aria-hidden="true" />
-              Receiving Places
-            </Link>
-            <Link
-              href="/admin/lectures"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-3.5 text-sm font-medium text-cyan-100 transition-colors hover:bg-cyan-300/15"
-            >
-              <BookOpen className="size-4" aria-hidden="true" />
-              Class Lectures
-            </Link>
+            <p className="mt-1 text-xs text-slate-400">
+              Live print queue, status fulfillment, and order receipts. Use the left sidebar for all admin tools.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
             <button
               type="button"
               onClick={() => {
                 setManualOrderNotice(null)
                 setIsManualOrderOpen(true)
               }}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-sky-300/20 bg-sky-300/10 px-3.5 text-sm font-medium text-sky-100 transition-colors hover:bg-sky-300/15"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-sky-300/25 bg-sky-300/12 px-4 text-sm font-medium text-sky-100 transition-colors hover:bg-sky-300/20"
             >
               <Plus className="size-4" aria-hidden="true" />
               Manual print job
             </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
-            <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#101722] px-3.5 py-2.5">
-              <span className="relative flex size-2.5">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-40" />
-                <span className="relative inline-flex size-2.5 rounded-full bg-emerald-400" />
-              </span>
-              <div>
-                <p className="text-xs font-medium text-slate-200">Operator online</p>
-                <p className="text-[10px] text-slate-500">KUET · Khulna</p>
-              </div>
-            </div>
           </div>
         </header>
 
@@ -662,24 +612,13 @@ export default function AdminPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handlePrintEcoStampSheet(4)}
-                  title="Print selected orders as 4 ink-saving stamps per A4 sheet with cut lines"
+                <Link
+                  href={`/admin/stamp-sheets?ids=${encodeURIComponent(selectedOrderIds.join(','))}`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-400/15 px-3 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-400/60 hover:bg-emerald-400/25"
                 >
-                  <Printer className="size-3.5" aria-hidden="true" />
-                  Eco Sheet (4/A4)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePrintEcoStampSheet(6)}
-                  title="Print selected orders as 6 compact ink-saving stamps per A4 sheet with cut lines"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:border-emerald-400/55 hover:bg-emerald-400/20"
-                >
-                  <Printer className="size-3.5" aria-hidden="true" />
-                  Eco Sheet (6/A4)
-                </button>
+                  <LayoutGrid className="size-3.5" aria-hidden="true" />
+                  Eco Sheet (4/6-up)
+                </Link>
                 <button
                   type="button"
                   onClick={handleDownloadCombinedStamp}
@@ -1031,20 +970,6 @@ export default function AdminPage() {
           setManualOrderNotice(msg)
           void fetchPrintJobs()
         }}
-      />
-      <EcoSheetModal
-        orders={
-          ecoSheetModalState
-            ? ecoSheetModalState.orders.map((o) => ({
-                id: o.id,
-                token: o.token,
-                customerName: o.customerName,
-                total: o.total,
-              }))
-            : []
-        }
-        initialPerPage={ecoSheetModalState?.perPage ?? 6}
-        onClose={() => setEcoSheetModalState(null)}
       />
     </main>
   )

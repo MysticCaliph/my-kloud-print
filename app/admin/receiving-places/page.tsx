@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -17,7 +16,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { Navbar } from '@/components/Navbar'
 import type { ReceivingPlace } from '@/lib/receiving-places'
 import { cn } from '@/lib/utils'
 
@@ -200,19 +198,11 @@ export default function AdminReceivingPlacesPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#090d16] text-slate-100">
-      <Navbar />
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:py-9">
-        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-6 sm:flex-row sm:items-center sm:justify-between">
+    <main className="text-slate-100">
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition-colors hover:text-teal-200"
-            >
-              <ArrowLeft className="size-3.5" />
-              Back to Admin Dashboard
-            </Link>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
+            <h1 className="text-2xl font-semibold tracking-tight text-white">
               Receiving Places
             </h1>
             <p className="mt-1 text-sm text-slate-400">

@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, CheckCircle2, Loader2, Plus, Search, Trash2, Wallet } from 'lucide-react'
-import { Navbar } from '@/components/Navbar'
+import { CheckCircle2, Loader2, Plus, Search, Trash2, Wallet } from 'lucide-react'
 import { ManualOrderModal } from '@/components/admin/manual-order-modal'
 import {
   Dialog,
@@ -173,17 +172,8 @@ export default function AdminCreditsPage() {
 
   return (
     <>
-      <Navbar />
-      <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
-        <Link
-          href="/admin"
-          className="mb-6 inline-flex items-center gap-2 rounded-lg text-sm font-medium text-slate-400 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          Back to Admin Dashboard
-        </Link>
-
-        <header className="mb-8">
+      <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <header className="mb-8 border-b border-white/[0.07] pb-5">
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             User Wallet &amp; Credit Management
           </h1>

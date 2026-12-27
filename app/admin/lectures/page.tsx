@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
-  ArrowLeft,
   BookOpen,
   Check,
   CheckCircle2,
@@ -19,7 +18,6 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { Navbar } from '@/components/Navbar'
 import { formatFileSize } from '@/lib/print'
 import type { LectureFileItem, LectureTopicGroup } from '@/lib/lectures'
 import { cn } from '@/lib/utils'
@@ -407,20 +405,12 @@ export default function AdminLecturesPage() {
   const totalFiles = topics.reduce((sum, t) => sum + t.files.length, 0)
 
   return (
-    <main className="min-h-screen bg-[#090d16] text-slate-100">
-      <Navbar />
-      <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8">
+    <main className="text-slate-100">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {/* Header */}
-        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <header className="mb-7 flex flex-col gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white"
-            >
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
-              Back to Admin Dashboard
-            </Link>
-            <h1 className="mt-2 flex items-center gap-2.5 text-xl font-semibold tracking-tight text-white sm:text-2xl">
+            <h1 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight text-white sm:text-2xl">
               <BookOpen className="size-6 text-teal-300" aria-hidden="true" />
               Class Lectures &amp; Telegram Sync
             </h1>
