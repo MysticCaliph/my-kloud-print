@@ -5,7 +5,9 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
   createCombinedOfficialReceiptPdfBytes,
+  createEcoStampSheetPdfBytes,
   createOfficialReceiptPdfBytes,
+  type EcoSheetLayout,
   type OfficialReceiptData,
 } from '@/lib/pdf-stamper'
 
@@ -54,6 +56,9 @@ export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams
   const rawIdsParam = searchParams.get('ids')
   const rawSingleId = searchParams.get('id')
+  const mode = (searchParams.get('mode') || '').trim().toLowerCase()
+  const isEcoSheet = mode === 'sheet'
+  const perPage: EcoSheetLayout = searchParams.get('perPage') === '6' ? 6 : 4
 
   const requestedIds = Array.from(
     new Set(
@@ -120,9 +125,9 @@ export async function GET(request: Request) {
 
   const isOperatorOrAdmin = profile?.role === 'operator' || profile?.role === 'admin'
 
-  if (requestedIds.length > 1) {
+  if (requestedIds.length > 1 || isEcoSheet) {
     if (!isOperatorOrAdmin) {
-      return jsonError('Only operators and admins can generate combined receipts.', 403)
+      return jsonError('Only operators and admins can generate combined or batch stamp sheets.', 403)
     }
   } else {
     const singleJob = jobs[0]
@@ -205,6 +210,17 @@ export async function GET(request: Request) {
         seal_bytes: sealBytes,
       }
     })
+
+    if (isEcoSheet) {
+      const pdfBytes = await createEcoStampSheetPdfBytes(receiptItems, perPage)
+      return new NextResponse(pdfBytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `inline; filename="Eco-Stamp-Sheet-${receiptItems.length}-Orders-${perPage}up.pdf"`,
+        },
+      })
+    }
 
     if (receiptItems.length === 1) {
       const pdfBytes = await createOfficialReceiptPdfBytes(receiptItems[0])

@@ -415,6 +415,20 @@ export default function AdminPage() {
     setStampTargetOrders(selectedOrders.map(toStampTargetOrder))
   }
 
+  function handlePrintEcoStampSheet(perPage: 4 | 6) {
+    if (selectedOrderIds.length === 0) return
+    const url = `/api/print/stamp?ids=${encodeURIComponent(selectedOrderIds.join(','))}&mode=sheet&perPage=${perPage}&t=${Date.now()}`
+    window.open(url, '_blank')
+  }
+
+  function handleSelectPendingOrders() {
+    const pendingIds = visibleOrders
+      .filter((order) => order.status === 'PENDING')
+      .map((order) => order.id)
+    if (pendingIds.length === 0) return
+    setSelectedOrderIds(pendingIds)
+  }
+
   async function handleStatusUpdate(jobId: string, newStatus: string) {
     setUpdatingOrderId(jobId)
     setActionError(null)
@@ -561,13 +575,24 @@ export default function AdminPage() {
                   Review jobs, prepare documents, and move each order through fulfillment.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void fetchPrintJobs()}
-                className="self-start rounded-lg border border-white/[0.07] bg-[#0b111b] px-3 py-2 text-xs text-slate-400 transition-colors hover:text-slate-200 sm:self-auto"
-              >
-                Refresh jobs
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {visibleOrders.some((o) => o.status === 'PENDING') && (
+                  <button
+                    type="button"
+                    onClick={handleSelectPendingOrders}
+                    className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-xs font-medium text-emerald-200 transition-colors hover:border-emerald-400/45 hover:bg-emerald-400/15"
+                  >
+                    Select Pending ({visibleOrders.filter((o) => o.status === 'PENDING').length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void fetchPrintJobs()}
+                  className="rounded-lg border border-white/[0.07] bg-[#0b111b] px-3 py-2 text-xs text-slate-400 transition-colors hover:text-slate-200"
+                >
+                  Refresh jobs
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -632,7 +657,25 @@ export default function AdminPage() {
                   </strong>
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintEcoStampSheet(4)}
+                  title="Print selected orders as 4 ink-saving stamps per A4 sheet with cut lines"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-400/15 px-3 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-400/60 hover:bg-emerald-400/25"
+                >
+                  <Printer className="size-3.5" aria-hidden="true" />
+                  Eco Sheet (4/A4)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintEcoStampSheet(6)}
+                  title="Print selected orders as 6 compact ink-saving stamps per A4 sheet with cut lines"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:border-emerald-400/55 hover:bg-emerald-400/20"
+                >
+                  <Printer className="size-3.5" aria-hidden="true" />
+                  Eco Sheet (6/A4)
+                </button>
                 <button
                   type="button"
                   onClick={handleDownloadCombinedStamp}

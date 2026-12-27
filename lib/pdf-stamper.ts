@@ -1119,6 +1119,379 @@ export async function createCombinedOfficialReceiptPdfBytes(
   return pdfDoc.save()
 }
 
+export type EcoSheetLayout = 4 | 6
+
+export async function createEcoStampSheetPdfBytes(
+  items: OfficialReceiptData[],
+  perPage: EcoSheetLayout = 4,
+): Promise<Uint8Array> {
+  if (items.length === 0) {
+    throw new Error('At least one order is required to generate an eco stamp sheet.')
+  }
+
+  const pdfDoc = await PDFDocument.create()
+  const courier = await pdfDoc.embedFont(StandardFonts.Courier)
+  const courierBold = await pdfDoc.embedFont(StandardFonts.CourierBold)
+
+  // Embed shared brand logo & PAID seal watermark once for lightweight multi-stamp PDFs
+  const first = items[0]
+  const [logoBytes, sealBytes] = await Promise.all([
+    resolveLogoBytes(first.logo_bytes),
+    resolveSealBytes(first.seal_bytes),
+  ])
+  const [logoImage, sealImage] = await Promise.all([
+    embedLogoImage(pdfDoc, logoBytes),
+    embedLogoImage(pdfDoc, sealBytes),
+  ])
+
+  // A4 Portrait (210mm x 297mm)
+  const pageWidth = 595.28
+  const pageHeight = 841.89
+  const cols = 2
+  const rows = perPage === 6 ? 3 : 2
+  const marginX = perPage === 6 ? 12 : 14
+  const marginY = perPage === 6 ? 12 : 14
+  const gridWidth = pageWidth - marginX * 2
+  const gridHeight = pageHeight - marginY * 2
+  const cellW = gridWidth / cols
+  const cellH = gridHeight / rows
+
+  // Ink-saver palette: ~84% dark gray for text & light gray for guides, pure black ONLY for QR
+  const white = rgb(1, 1, 1)
+  const inkPrimary = rgb(0.16, 0.16, 0.16)
+  const inkMuted = rgb(0.32, 0.32, 0.32)
+  const inkLine = rgb(0.48, 0.48, 0.48)
+  const cutGuideColor = rgb(0.66, 0.66, 0.66)
+
+  const totalPagesNeeded = Math.ceil(items.length / perPage)
+
+  for (let pageIdx = 0; pageIdx < totalPagesNeeded; pageIdx++) {
+    const page = pdfDoc.addPage([pageWidth, pageHeight])
+
+    // Clean white A4 canvas
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+      color: white,
+    })
+
+    // Subtle interior scissor/cut guides between cells (very low ink)
+    for (let c = 1; c < cols; c++) {
+      const x = marginX + c * cellW
+      page.drawLine({
+        start: { x, y: marginY },
+        end: { x, y: pageHeight - marginY },
+        thickness: 0.45,
+        color: cutGuideColor,
+        dashArray: [4, 4],
+      })
+    }
+    for (let r = 1; r < rows; r++) {
+      const y = marginY + r * cellH
+      page.drawLine({
+        start: { x: marginX, y },
+        end: { x: pageWidth - marginX, y },
+        thickness: 0.45,
+        color: cutGuideColor,
+        dashArray: [4, 4],
+      })
+    }
+
+    // Subtle outer corner crop ticks so trimming edges is effortless
+    const tick = 6
+    const outerCorners: Array<[number, number, number, number]> = [
+      [marginX, marginY, tick, tick],
+      [pageWidth - marginX, marginY, -tick, tick],
+      [marginX, pageHeight - marginY, tick, -tick],
+      [pageWidth - marginX, pageHeight - marginY, -tick, -tick],
+    ]
+    for (const [cx, cy, dx, dy] of outerCorners) {
+      page.drawLine({
+        start: { x: cx, y: cy },
+        end: { x: cx + dx, y: cy },
+        thickness: 0.45,
+        color: cutGuideColor,
+      })
+      page.drawLine({
+        start: { x: cx, y: cy },
+        end: { x: cx, y: cy + dy },
+        thickness: 0.45,
+        color: cutGuideColor,
+      })
+    }
+
+    const pageItems = items.slice(pageIdx * perPage, (pageIdx + 1) * perPage)
+
+    for (let slot = 0; slot < pageItems.length; slot++) {
+      const item = pageItems[slot]
+      const info = computeOrderBreakdown(item)
+      const col = slot % cols
+      const rowFromTop = Math.floor(slot / cols)
+
+      const cellLeft = marginX + col * cellW
+      const cellTop = pageHeight - marginY - rowFromTop * cellH
+      const cellBottom = cellTop - cellH
+
+      const pad = perPage === 6 ? 10 : 12
+      const innerLeft = cellLeft + pad
+      const innerRight = cellLeft + cellW - pad
+      const innerTop = cellTop - pad
+      const innerBottom = cellBottom + pad
+      const innerW = innerRight - innerLeft
+      const labelColW = perPage === 6 ? 72 : 84
+      const valMaxW = innerW - labelColW - 8
+
+      const isCompact = perPage === 6
+
+      // 0. Eco Watermark Seal (0.14 opacity — ~50% ink savings, tucked behind lower/payment section)
+      const sealSize = isCompact ? 102 : 136
+      const sealX = cellLeft + (cellW - sealSize) / 2
+      const sealY = isCompact ? innerBottom + 24 : innerBottom + 34
+
+      if (sealImage) {
+        page.drawImage(sealImage, {
+          x: sealX,
+          y: sealY,
+          width: sealSize,
+          height: sealSize,
+          opacity: 0.14,
+        })
+      } else {
+        const cx = cellLeft + cellW / 2
+        const cy = sealY + sealSize / 2
+        page.drawCircle({
+          x: cx,
+          y: cy,
+          size: sealSize * 0.36,
+          borderColor: inkPrimary,
+          borderWidth: 1.2,
+          borderOpacity: 0.14,
+        })
+        page.drawText('PAID', {
+          x: cx - 16,
+          y: cy - 6,
+          size: 13,
+          font: courierBold,
+          color: inkPrimary,
+          opacity: 0.14,
+          rotate: degrees(12),
+        })
+      }
+
+      // 1. Top-Left Compact Brand + Logo (78% opacity to conserve ink)
+      const logoSize = isCompact ? 20 : 25
+      const logoX = innerLeft
+      const logoY = innerTop - logoSize - 1
+
+      if (logoImage) {
+        page.drawImage(logoImage, {
+          x: logoX,
+          y: logoY,
+          width: logoSize,
+          height: logoSize,
+          opacity: 0.78,
+        })
+      }
+
+      const brandX = logoImage ? logoX + logoSize + 6 : innerLeft
+      page.drawText('PrintKloud', {
+        x: brandX,
+        y: innerTop - (isCompact ? 11 : 13),
+        size: isCompact ? 10.5 : 12.2,
+        font: courierBold,
+        color: inkPrimary,
+      })
+      page.drawText('printkloud.me', {
+        x: brandX,
+        y: innerTop - (isCompact ? 20 : 23),
+        size: isCompact ? 6.2 : 6.8,
+        font: courier,
+        color: inkMuted,
+      })
+
+      // Token badge right below brand on left so operator spots it instantly
+      const tokenFontSize = isCompact ? 8.2 : 9.2
+      const tokenText = fitTextToWidth(
+        info.tokenDisplay,
+        courierBold,
+        tokenFontSize,
+        innerW - (isCompact ? 54 : 62),
+      )
+      page.drawText(tokenText, {
+        x: innerLeft,
+        y: innerTop - (isCompact ? 34 : 40),
+        size: tokenFontSize,
+        font: courierBold,
+        color: inkPrimary,
+      })
+      page.drawText(`${info.formattedOrderDate} · ${info.uploadMethodDisplay}`, {
+        x: innerLeft,
+        y: innerTop - (isCompact ? 43 : 50),
+        size: isCompact ? 6.1 : 6.6,
+        font: courier,
+        color: inkMuted,
+      })
+
+      // 2. Top-Right QR Code (Pure black for 100% instant scanning)
+      const qrSize = isCompact ? 40 : 48
+      const qrPad = 2
+      const qrX = innerRight - qrSize - qrPad
+      const qrY = innerTop - qrSize - qrPad
+
+      const qrPayload = `https://printkloud.me/?token=${encodeURIComponent(info.tokenDisplay)}&amount=${encodeURIComponent(info.totalTk)}&verified=true`
+      const qrPngBytes = await generateQrPngBuffer(qrPayload)
+      const qrImage = await pdfDoc.embedPng(qrPngBytes)
+
+      page.drawRectangle({
+        x: qrX - qrPad,
+        y: qrY - qrPad,
+        width: qrSize + qrPad * 2,
+        height: qrSize + qrPad * 2,
+        borderColor: inkLine,
+        borderWidth: 0.55,
+        borderDashArray: [2.5, 2.5],
+      })
+      page.drawImage(qrImage, {
+        x: qrX,
+        y: qrY,
+        width: qrSize,
+        height: qrSize,
+      })
+
+      // 3. Compact Data Rows
+      let cursorY = innerTop - (isCompact ? 50 : 59)
+
+      const drawCellHLine = (yPos: number, thickness = 0.55) => {
+        page.drawLine({
+          start: { x: innerLeft, y: yPos },
+          end: { x: innerRight, y: yPos },
+          thickness,
+          color: inkLine,
+          dashArray: [2.5, 2.5],
+        })
+      }
+
+      drawCellHLine(cursorY, 0.7)
+
+      const detailRows: [string, string][] = isCompact
+        ? [
+            ['Customer', info.customerName],
+            ['Phone', info.customerPhone],
+            ['Specs', `${info.paperAndSideDisplay} | ${info.pagesAndCopiesDisplay}`],
+            ['Delivery', info.deliveryPlaceDisplay],
+          ]
+        : [
+            ['Customer', info.customerName],
+            ['Phone', info.customerPhone],
+            ['Paper & Side', info.paperAndSideDisplay],
+            ['Pages/Copies', info.pagesAndCopiesDisplay],
+            ['Delivery', info.deliveryPlaceDisplay],
+          ]
+
+      if (info.printingNotesDisplay) {
+        detailRows.push(['Notes', info.printingNotesDisplay])
+      }
+
+      // Payment rows
+      detailRows.push(['Order Amount', `BDT ${info.orderAmountTk}`])
+      if (info.discountPoisha > 0) {
+        const label = info.promoCode
+          ? `Promo ${info.promoCode}`
+          : info.discountPercent > 0
+            ? `Off (-${info.discountPercent}%)`
+            : 'Discount'
+        detailRows.push([label, `-BDT ${info.discountTk}`])
+      }
+      if (info.adminDiscountPoisha > 0) {
+        detailRows.push([
+          info.adminDiscountLabel || 'Cashback/Off',
+          `-BDT ${info.adminDiscountTk}`,
+        ])
+      }
+      if (info.effectiveDeliveryPoisha > 0 || !isCompact) {
+        detailRows.push(['Delivery Fee', `BDT ${info.deliveryFeeTk}`])
+      }
+
+      const footerReserve = isCompact ? 13 : 16
+      const totalBarHeight = isCompact ? 19 : 22
+      const availableForRows = cursorY - (innerBottom + footerReserve + totalBarHeight + 4)
+      const baseRowH = isCompact ? 15.5 : 21
+      const rowH = Math.min(baseRowH, Math.max(11.5, availableForRows / detailRows.length))
+      const fontSize = isCompact ? (rowH < 13 ? 6.6 : 7.0) : 7.8
+
+      for (let i = 0; i < detailRows.length; i++) {
+        const [label, rawValue] = detailRows[i]
+        const textY = cursorY - rowH * 0.72
+        const fittedLabel = fitTextToWidth(label, courier, fontSize, labelColW - 4)
+        const fittedVal = fitTextToWidth(rawValue, courier, fontSize, valMaxW)
+        const valW = courier.widthOfTextAtSize(fittedVal, fontSize)
+
+        page.drawText(fittedLabel, {
+          x: innerLeft + 2,
+          y: textY,
+          size: fontSize,
+          font: courier,
+          color: inkMuted,
+        })
+        page.drawText(fittedVal, {
+          x: innerRight - 2 - valW,
+          y: textY,
+          size: fontSize,
+          font: courier,
+          color: inkPrimary,
+        })
+
+        cursorY -= rowH
+        if (i < detailRows.length - 1) {
+          drawCellHLine(cursorY, 0.35)
+        }
+      }
+
+      // 4. Total Bar (Bold Payment Received)
+      drawCellHLine(cursorY, 0.75)
+      const totalSize = isCompact ? 8.0 : 8.8
+      const totalLabel = 'Payment Received'
+      const totalValue = `BDT ${info.totalTk}`
+      const totalValW = courierBold.widthOfTextAtSize(totalValue, totalSize)
+      const totalTextY = cursorY - totalBarHeight * 0.68
+
+      page.drawText(totalLabel, {
+        x: innerLeft + 2,
+        y: totalTextY,
+        size: totalSize,
+        font: courierBold,
+        color: inkPrimary,
+      })
+      page.drawText(totalValue, {
+        x: innerRight - 2 - totalValW,
+        y: totalTextY,
+        size: totalSize,
+        font: courierBold,
+        color: inkPrimary,
+      })
+
+      cursorY -= totalBarHeight
+      drawCellHLine(cursorY, 0.75)
+
+      // 5. Minimal Ink-Saver Footer
+      const miniFooter = 'printkloud.me · Contact: 01518962340'
+      const miniFooterSize = isCompact ? 6.0 : 6.6
+      const miniFooterW = courier.widthOfTextAtSize(miniFooter, miniFooterSize)
+      page.drawText(miniFooter, {
+        x: cellLeft + (cellW - miniFooterW) / 2,
+        y: innerBottom + 2,
+        size: miniFooterSize,
+        font: courier,
+        color: inkMuted,
+      })
+    }
+  }
+
+  return pdfDoc.save()
+}
+
 export async function generateManualJobReceiptPdf(data: OfficialReceiptData): Promise<Blob> {
   const bytes = await createOfficialReceiptPdfBytes(data)
   return new Blob([bytes as BlobPart], { type: 'application/pdf' })
