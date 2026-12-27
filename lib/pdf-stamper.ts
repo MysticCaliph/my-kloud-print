@@ -1121,9 +1121,15 @@ export async function createCombinedOfficialReceiptPdfBytes(
 
 export type EcoSheetLayout = 4 | 6
 
+export interface EcoStampSheetOptions {
+  /** Optional 1-indexed slot positions on page 1 (e.g., [3, 4] or [5, 6]) for reusing partial A4 sheets. */
+  slots?: number[]
+}
+
 export async function createEcoStampSheetPdfBytes(
   items: OfficialReceiptData[],
   perPage: EcoSheetLayout = 4,
+  options?: EcoStampSheetOptions,
 ): Promise<Uint8Array> {
   if (items.length === 0) {
     throw new Error('At least one order is required to generate an eco stamp sheet.')
@@ -1163,9 +1169,39 @@ export async function createEcoStampSheetPdfBytes(
   const inkLine = rgb(0.48, 0.48, 0.48)
   const cutGuideColor = rgb(0.66, 0.66, 0.66)
 
-  const totalPagesNeeded = Math.ceil(items.length / perPage)
+  // Sanitize optional 1-indexed slot positions for page 1 (convert to 0-indexed)
+  const validPage1Slots = Array.from(
+    new Set(
+      (options?.slots ?? [])
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= perPage)
+        .map((n) => n - 1),
+    ),
+  )
 
-  for (let pageIdx = 0; pageIdx < totalPagesNeeded; pageIdx++) {
+  // Build page assignments: each entry is an array of { item, slotIndex (0..perPage-1) }
+  const pagesPlan: Array<Array<{ item: OfficialReceiptData; slotIndex: number }>> = []
+  let cursor = 0
+
+  if (validPage1Slots.length > 0) {
+    const firstPageEntries: Array<{ item: OfficialReceiptData; slotIndex: number }> = []
+    for (const slotIndex of validPage1Slots) {
+      if (cursor >= items.length) break
+      firstPageEntries.push({ item: items[cursor], slotIndex })
+      cursor++
+    }
+    if (firstPageEntries.length > 0) {
+      pagesPlan.push(firstPageEntries)
+    }
+  }
+
+  while (cursor < items.length) {
+    const chunk = items.slice(cursor, cursor + perPage)
+    pagesPlan.push(chunk.map((item, idx) => ({ item, slotIndex: idx })))
+    cursor += chunk.length
+  }
+
+  for (const pageEntries of pagesPlan) {
     const page = pdfDoc.addPage([pageWidth, pageHeight])
 
     // Clean white A4 canvas
@@ -1177,62 +1213,26 @@ export async function createEcoStampSheetPdfBytes(
       color: white,
     })
 
-    // Subtle interior scissor/cut guides between cells (very low ink)
-    for (let c = 1; c < cols; c++) {
-      const x = marginX + c * cellW
-      page.drawLine({
-        start: { x, y: marginY },
-        end: { x, y: pageHeight - marginY },
-        thickness: 0.45,
-        color: cutGuideColor,
-        dashArray: [4, 4],
-      })
-    }
-    for (let r = 1; r < rows; r++) {
-      const y = marginY + r * cellH
-      page.drawLine({
-        start: { x: marginX, y },
-        end: { x: pageWidth - marginX, y },
-        thickness: 0.45,
-        color: cutGuideColor,
-        dashArray: [4, 4],
-      })
-    }
-
-    // Subtle outer corner crop ticks so trimming edges is effortless
-    const tick = 6
-    const outerCorners: Array<[number, number, number, number]> = [
-      [marginX, marginY, tick, tick],
-      [pageWidth - marginX, marginY, -tick, tick],
-      [marginX, pageHeight - marginY, tick, -tick],
-      [pageWidth - marginX, pageHeight - marginY, -tick, -tick],
-    ]
-    for (const [cx, cy, dx, dy] of outerCorners) {
-      page.drawLine({
-        start: { x: cx, y: cy },
-        end: { x: cx + dx, y: cy },
-        thickness: 0.45,
-        color: cutGuideColor,
-      })
-      page.drawLine({
-        start: { x: cx, y: cy },
-        end: { x: cx, y: cy + dy },
-        thickness: 0.45,
-        color: cutGuideColor,
-      })
-    }
-
-    const pageItems = items.slice(pageIdx * perPage, (pageIdx + 1) * perPage)
-
-    for (let slot = 0; slot < pageItems.length; slot++) {
-      const item = pageItems[slot]
+    for (const { item, slotIndex } of pageEntries) {
       const info = computeOrderBreakdown(item)
-      const col = slot % cols
-      const rowFromTop = Math.floor(slot / cols)
+      const col = slotIndex % cols
+      const rowFromTop = Math.floor(slotIndex / cols)
 
       const cellLeft = marginX + col * cellW
       const cellTop = pageHeight - marginY - rowFromTop * cellH
       const cellBottom = cellTop - cellH
+
+      // Draw faint dashed scissor cut border ONLY around occupied slots
+      // so unused slots on the A4 sheet stay 100% blank and reusable!
+      page.drawRectangle({
+        x: cellLeft,
+        y: cellBottom,
+        width: cellW,
+        height: cellH,
+        borderColor: cutGuideColor,
+        borderWidth: 0.45,
+        borderDashArray: [4, 4],
+      })
 
       const pad = perPage === 6 ? 10 : 12
       const innerLeft = cellLeft + pad

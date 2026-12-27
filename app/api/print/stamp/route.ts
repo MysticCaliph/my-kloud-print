@@ -59,6 +59,13 @@ export async function GET(request: Request) {
   const mode = (searchParams.get('mode') || '').trim().toLowerCase()
   const isEcoSheet = mode === 'sheet'
   const perPage: EcoSheetLayout = searchParams.get('perPage') === '6' ? 6 : 4
+  const rawSlotsParam = searchParams.get('slots')
+  const requestedSlots = rawSlotsParam
+    ? rawSlotsParam
+        .split(',')
+        .map((v) => Math.floor(Number(v.trim())))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= perPage)
+    : undefined
 
   const requestedIds = Array.from(
     new Set(
@@ -212,7 +219,9 @@ export async function GET(request: Request) {
     })
 
     if (isEcoSheet) {
-      const pdfBytes = await createEcoStampSheetPdfBytes(receiptItems, perPage)
+      const pdfBytes = await createEcoStampSheetPdfBytes(receiptItems, perPage, {
+        slots: requestedSlots && requestedSlots.length > 0 ? requestedSlots : undefined,
+      })
       return new NextResponse(pdfBytes, {
         status: 200,
         headers: {

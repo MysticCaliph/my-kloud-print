@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { Navbar } from '@/components/Navbar'
 import { EditOrderModal, type EditableAdminOrder } from '@/components/admin/edit-order-modal'
+import { EcoSheetModal } from '@/components/admin/eco-sheet-modal'
 import { ManualOrderModal } from '@/components/admin/manual-order-modal'
 import { StampEditorModal, type StampTargetOrder } from '@/components/admin/stamp-editor-modal'
 import { normalizeSlidesPerPage, type SlidesPerPage } from '@/lib/print'
@@ -185,6 +186,10 @@ export default function AdminPage() {
   const [isManualOrderOpen, setIsManualOrderOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableAdminOrder | null>(null)
   const [stampTargetOrders, setStampTargetOrders] = useState<StampTargetOrder[]>([])
+  const [ecoSheetModalState, setEcoSheetModalState] = useState<{
+    orders: PrintOrder[]
+    perPage: 4 | 6
+  } | null>(null)
   const [manualOrderNotice, setManualOrderNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
@@ -416,9 +421,8 @@ export default function AdminPage() {
   }
 
   function handlePrintEcoStampSheet(perPage: 4 | 6) {
-    if (selectedOrderIds.length === 0) return
-    const url = `/api/print/stamp?ids=${encodeURIComponent(selectedOrderIds.join(','))}&mode=sheet&perPage=${perPage}&t=${Date.now()}`
-    window.open(url, '_blank')
+    if (selectedOrders.length === 0) return
+    setEcoSheetModalState({ orders: selectedOrders, perPage })
   }
 
   function handleSelectPendingOrders() {
@@ -1027,6 +1031,20 @@ export default function AdminPage() {
           setManualOrderNotice(msg)
           void fetchPrintJobs()
         }}
+      />
+      <EcoSheetModal
+        orders={
+          ecoSheetModalState
+            ? ecoSheetModalState.orders.map((o) => ({
+                id: o.id,
+                token: o.token,
+                customerName: o.customerName,
+                total: o.total,
+              }))
+            : []
+        }
+        initialPerPage={ecoSheetModalState?.perPage ?? 6}
+        onClose={() => setEcoSheetModalState(null)}
       />
     </main>
   )
