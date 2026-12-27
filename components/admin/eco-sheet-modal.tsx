@@ -76,30 +76,48 @@ export function EcoSheetModal({
 }) {
   const isOpen = orders.length > 0
   const [perPage, setPerPage] = useState<4 | 6>(initialPerPage)
+  const [combineIntoOneSlot, setCombineIntoOneSlot] = useState(false)
   const [selectedSlots, setSelectedSlots] = useState<number[]>([])
   const [lastMemory, setLastMemory] = useState<StoredSlotMemory | null>(null)
 
   useEffect(() => {
     if (!isOpen) return
     setPerPage(initialPerPage)
+    setCombineIntoOneSlot(false)
     setSelectedSlots(buildSequentialSlots(1, Math.min(orders.length, initialPerPage), initialPerPage))
     setLastMemory(readLastSlotMemory())
   }, [isOpen, initialPerPage, orders.length])
 
   if (!isOpen) return null
 
-  const maxSlotsOnPage1 = Math.min(orders.length, perPage)
+  const effectiveStampCount = combineIntoOneSlot && orders.length > 1 ? 1 : orders.length
+  const maxSlotsOnPage1 = Math.min(effectiveStampCount, perPage)
   const slotNumbers = Array.from({ length: perPage }, (_, idx) => idx + 1)
 
-  // Map each chosen slot number (sorted in selection order) to its assigned order on page 1
-  const orderBySlot = new Map<number, EcoSheetOrderSummary>()
-  selectedSlots.forEach((slotNum, idx) => {
-    if (orders[idx]) {
-      orderBySlot.set(slotNum, orders[idx])
-    }
-  })
+  const combinedTotal = orders.reduce((sum, o) => sum + o.total, 0)
+  const primaryCustomerName = orders[0]?.customerName ?? 'Customer'
 
-  const overflowCount = Math.max(0, orders.length - selectedSlots.length)
+  // Map each chosen slot number to either an individual order or the single combined bundle
+  const orderBySlot = new Map<number, EcoSheetOrderSummary>()
+  if (combineIntoOneSlot && orders.length > 1) {
+    const slotNum = selectedSlots[0]
+    if (slotNum) {
+      orderBySlot.set(slotNum, {
+        id: 'combined',
+        token: `COMBINED (${orders.length} orders)`,
+        customerName: primaryCustomerName,
+        total: combinedTotal,
+      })
+    }
+  } else {
+    selectedSlots.forEach((slotNum, idx) => {
+      if (orders[idx]) {
+        orderBySlot.set(slotNum, orders[idx])
+      }
+    })
+  }
+
+  const overflowCount = Math.max(0, effectiveStampCount - selectedSlots.length)
   const nextContinueSlot =
     lastMemory && lastMemory.perPage === perPage && lastMemory.lastSlot < perPage
       ? lastMemory.lastSlot + 1
@@ -107,26 +125,34 @@ export function EcoSheetModal({
 
   function handleChangePerPage(nextPerPage: 4 | 6) {
     setPerPage(nextPerPage)
-    setSelectedSlots(buildSequentialSlots(1, Math.min(orders.length, nextPerPage), nextPerPage))
+    const count = combineIntoOneSlot && orders.length > 1 ? 1 : orders.length
+    setSelectedSlots(buildSequentialSlots(1, Math.min(count, nextPerPage), nextPerPage))
+  }
+
+  function handleToggleCombineMode(nextCombined: boolean) {
+    setCombineIntoOneSlot(nextCombined)
+    const startSlot = selectedSlots[0] ?? 1
+    const count = nextCombined && orders.length > 1 ? 1 : orders.length
+    setSelectedSlots(buildSequentialSlots(startSlot, Math.min(count, perPage), perPage))
   }
 
   function handleApplyStartSlot(startSlot: number) {
-    const next = buildSequentialSlots(startSlot, Math.min(orders.length, perPage), perPage)
+    const next = buildSequentialSlots(startSlot, Math.min(effectiveStampCount, perPage), perPage)
     setSelectedSlots(next)
   }
 
   function handleToggleSlot(slotNum: number) {
+    if (combineIntoOneSlot && orders.length > 1) {
+      setSelectedSlots([slotNum])
+      return
+    }
     setSelectedSlots((prev) => {
-      // Clicking an already-occupied slot frees it (unless it's the last slot when clicking directly)
       if (prev.includes(slotNum)) {
         return prev.filter((s) => s !== slotNum)
       }
-      // If we haven't filled all page-1 orders yet, assign this slot cleanly in ascending grid order
       if (prev.length < maxSlotsOnPage1) {
         return [...prev, slotNum].sort((a, b) => a - b)
       }
-      // If all orders are already assigned to slots, shift:
-      // For 1 order: move directly to clicked slot; for N orders: replace earliest slot with clicked slot
       if (maxSlotsOnPage1 === 1) {
         return [slotNum]
       }
@@ -144,7 +170,8 @@ export function EcoSheetModal({
 
     const idsParam = encodeURIComponent(orders.map((o) => o.id).join(','))
     const slotsParam = encodeURIComponent(selectedSlots.join(','))
-    const url = `/api/print/stamp?ids=${idsParam}&mode=sheet&perPage=${perPage}&slots=${slotsParam}&t=${Date.now()}`
+    const combineQuery = combineIntoOneSlot && orders.length > 1 ? '&combine=1' : ''
+    const url = `/api/print/stamp?ids=${idsParam}&mode=sheet&perPage=${perPage}&slots=${slotsParam}${combineQuery}&t=${Date.now()}`
     window.open(url, '_blank')
     onClose()
   }
@@ -209,6 +236,38 @@ export function EcoSheetModal({
             {orders.length === 1 ? 'order' : 'orders'} selected
           </span>
         </div>
+
+        {/* Separate vs Combined into 1 Slot toggle (when 2+ orders selected) */}
+        {orders.length > 1 && (
+          <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-white/[0.08] bg-[#0b111b] p-1.5">
+            <button
+              type="button"
+              onClick={() => handleToggleCombineMode(false)}
+              className={`rounded-lg px-3 py-2 text-left transition-colors ${
+                !combineIntoOneSlot
+                  ? 'border border-emerald-400/40 bg-emerald-400/15 text-emerald-100'
+                  : 'border border-transparent text-slate-400 hover:text-white'
+              }`}
+            >
+              <p className="text-xs font-semibold">Separate ({orders.length} slots)</p>
+              <p className="mt-0.5 text-[10px] opacity-80">1 stamp per order</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleCombineMode(true)}
+              className={`rounded-lg px-3 py-2 text-left transition-colors ${
+                combineIntoOneSlot
+                  ? 'border border-teal-300/45 bg-teal-300/15 text-teal-100'
+                  : 'border border-transparent text-slate-400 hover:text-white'
+              }`}
+            >
+              <p className="text-xs font-semibold">Combined Stamp (1 slot)</p>
+              <p className="mt-0.5 text-[10px] opacity-80">
+                All {orders.length} orders merged in 1 slot
+              </p>
+            </button>
+          </div>
+        )}
 
         {/* Smart 1-click Continue & Row Presets */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5">

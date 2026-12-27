@@ -1124,6 +1124,8 @@ export type EcoSheetLayout = 4 | 6
 export interface EcoStampSheetOptions {
   /** Optional 1-indexed slot positions on page 1 (e.g., [3, 4] or [5, 6]) for reusing partial A4 sheets. */
   slots?: number[]
+  /** When true, combines all items into one compact Combined Receipt placed inside a single chosen slot. */
+  combineIntoSingleSlot?: boolean
 }
 
 export async function createEcoStampSheetPdfBytes(
@@ -1178,6 +1180,379 @@ export async function createEcoStampSheetPdfBytes(
         .map((n) => n - 1),
     ),
   )
+
+  // Special mode: pack ALL selected orders into ONE compact Combined Receipt inside a single chosen slot
+  if (options?.combineIntoSingleSlot && items.length > 1) {
+    const targetSlotIndex = validPage1Slots[0] ?? 0
+    const col = targetSlotIndex % cols
+    const rowFromTop = Math.floor(targetSlotIndex / cols)
+    const cellLeft = marginX + col * cellW
+    const cellTop = pageHeight - marginY - rowFromTop * cellH
+    const cellBottom = cellTop - cellH
+
+    const page = pdfDoc.addPage([pageWidth, pageHeight])
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+      color: white,
+    })
+
+    // Faint dashed cut guide ONLY around the 1 occupied slot
+    page.drawRectangle({
+      x: cellLeft,
+      y: cellBottom,
+      width: cellW,
+      height: cellH,
+      borderColor: cutGuideColor,
+      borderWidth: 0.45,
+      borderDashArray: [4, 4],
+    })
+
+    const pad = perPage === 6 ? 10 : 12
+    const innerLeft = cellLeft + pad
+    const innerRight = cellLeft + cellW - pad
+    const innerTop = cellTop - pad
+    const innerBottom = cellBottom + pad
+    const innerW = innerRight - innerLeft
+    const isCompact = perPage === 6
+
+    const breakdowns = items.map(computeOrderBreakdown)
+    const distinctNames = Array.from(
+      new Set(breakdowns.map((b) => b.customerName).filter((n) => n && n !== 'Walk-in / Guest')),
+    )
+    const customerNameDisplay =
+      distinctNames.length === 0
+        ? breakdowns[0].customerName
+        : distinctNames.length === 1
+          ? distinctNames[0]
+          : `${distinctNames[0]} (+${distinctNames.length - 1})`
+
+    const distinctPhones = Array.from(
+      new Set(breakdowns.map((b) => b.customerPhone).filter((p) => p && p !== 'N/A')),
+    )
+    const customerPhoneDisplay =
+      distinctPhones.length === 0
+        ? breakdowns[0].customerPhone
+        : distinctPhones.length === 1
+          ? distinctPhones[0]
+          : `${distinctPhones[0]} (+${distinctPhones.length - 1})`
+
+    const distinctPlaces = Array.from(
+      new Set(breakdowns.map((b) => b.deliveryPlaceDisplay).filter(Boolean)),
+    )
+    const deliveryPlaceSummary =
+      distinctPlaces.length === 0 ? 'Standard / Counter' : distinctPlaces.join(', ')
+
+    const distinctDates = Array.from(new Set(breakdowns.map((b) => b.formattedOrderDate)))
+    const orderDateSummary =
+      distinctDates.length === 1
+        ? distinctDates[0]
+        : `${distinctDates[0]} - ${distinctDates[distinctDates.length - 1]}`
+
+    const sumOrderAmountPoisha = breakdowns.reduce((s, b) => s + b.effectiveOrderAmountPoisha, 0)
+    const sumDiscountPoisha = breakdowns.reduce((s, b) => s + b.discountPoisha, 0)
+    const sumAdminDiscountPoisha = breakdowns.reduce((s, b) => s + b.adminDiscountPoisha, 0)
+    const firstAdminLabel =
+      breakdowns.find((b) => b.adminDiscountPoisha > 0 && b.adminDiscountLabel)?.adminDiscountLabel ||
+      'Cashback/Off'
+    const sumDeliveryPoisha = breakdowns.reduce((s, b) => s + b.effectiveDeliveryPoisha, 0)
+    const sumTotalPoisha = breakdowns.reduce((s, b) => s + b.totalPoisha, 0)
+
+    const sumOrderAmountTk = (sumOrderAmountPoisha / 100).toFixed(2)
+    const sumDiscountTk = (sumDiscountPoisha / 100).toFixed(2)
+    const sumAdminDiscountTk = (sumAdminDiscountPoisha / 100).toFixed(2)
+    const sumDeliveryTk = (sumDeliveryPoisha / 100).toFixed(2)
+    const sumTotalTk = (sumTotalPoisha / 100).toFixed(2)
+
+    // 0. Eco Watermark Seal (0.14 opacity)
+    const sealSize = isCompact ? 102 : 136
+    const sealX = cellLeft + (cellW - sealSize) / 2
+    const sealY = isCompact ? innerBottom + 24 : innerBottom + 34
+    if (sealImage) {
+      page.drawImage(sealImage, {
+        x: sealX,
+        y: sealY,
+        width: sealSize,
+        height: sealSize,
+        opacity: 0.14,
+      })
+    }
+
+    // 1. Top-Left Brand + Combined Badge
+    const logoSize = isCompact ? 20 : 25
+    const logoX = innerLeft
+    const logoY = innerTop - logoSize - 1
+    if (logoImage) {
+      page.drawImage(logoImage, {
+        x: logoX,
+        y: logoY,
+        width: logoSize,
+        height: logoSize,
+        opacity: 0.78,
+      })
+    }
+
+    const brandX = logoImage ? logoX + logoSize + 6 : innerLeft
+    page.drawText('PrintKloud', {
+      x: brandX,
+      y: innerTop - (isCompact ? 11 : 13),
+      size: isCompact ? 10.5 : 12.2,
+      font: courierBold,
+      color: inkPrimary,
+    })
+    page.drawText('printkloud.me', {
+      x: brandX,
+      y: innerTop - (isCompact ? 20 : 23),
+      size: isCompact ? 6.2 : 6.8,
+      font: courier,
+      color: inkMuted,
+    })
+
+    const combinedTitle = `COMBINED (${items.length} ORDERS)`
+    page.drawText(combinedTitle, {
+      x: innerLeft,
+      y: innerTop - (isCompact ? 34 : 40),
+      size: isCompact ? 8.0 : 9.0,
+      font: courierBold,
+      color: inkPrimary,
+    })
+    page.drawText(
+      fitTextToWidth(orderDateSummary, courier, isCompact ? 6.0 : 6.6, innerW - (isCompact ? 54 : 62)),
+      {
+        x: innerLeft,
+        y: innerTop - (isCompact ? 43 : 50),
+        size: isCompact ? 6.0 : 6.6,
+        font: courier,
+        color: inkMuted,
+      },
+    )
+
+    // 2. Top-Right QR Code (Pure black)
+    const qrSize = isCompact ? 40 : 48
+    const qrPad = 2
+    const qrX = innerRight - qrSize - qrPad
+    const qrY = innerTop - qrSize - qrPad
+    const allTokens = breakdowns.map((b) => b.tokenDisplay)
+    const qrTokensSummary =
+      allTokens.length <= 6
+        ? allTokens.join(',')
+        : `${allTokens.slice(0, 6).join(',')},+${allTokens.length - 6}`
+    const qrPayload = `https://printkloud.me/?tokens=${encodeURIComponent(qrTokensSummary)}&count=${items.length}&amount=${encodeURIComponent(sumTotalTk)}&verified=true`
+    const qrPngBytes = await generateQrPngBuffer(qrPayload)
+    const qrImage = await pdfDoc.embedPng(qrPngBytes)
+
+    page.drawRectangle({
+      x: qrX - qrPad,
+      y: qrY - qrPad,
+      width: qrSize + qrPad * 2,
+      height: qrSize + qrPad * 2,
+      borderColor: inkLine,
+      borderWidth: 0.55,
+      borderDashArray: [2.5, 2.5],
+    })
+    page.drawImage(qrImage, {
+      x: qrX,
+      y: qrY,
+      width: qrSize,
+      height: qrSize,
+    })
+
+    // 3. Combined Info + Itemized Orders + Payment Summary
+    let cellCursorY = innerTop - (isCompact ? 50 : 59)
+    const drawCellHLine = (yPos: number, thickness = 0.55) => {
+      page.drawLine({
+        start: { x: innerLeft, y: yPos },
+        end: { x: innerRight, y: yPos },
+        thickness,
+        color: inkLine,
+        dashArray: [2.5, 2.5],
+      })
+    }
+
+    drawCellHLine(cellCursorY, 0.7)
+
+    const summaryRows: [string, string][] = [
+      ['Subtotal', `BDT ${sumOrderAmountTk}`],
+    ]
+    if (sumDiscountPoisha > 0) {
+      summaryRows.push(['Promo/% Off', `-BDT ${sumDiscountTk}`])
+    }
+    if (sumAdminDiscountPoisha > 0) {
+      summaryRows.push([firstAdminLabel, `-BDT ${sumAdminDiscountTk}`])
+    }
+    if (sumDeliveryPoisha > 0 || !isCompact) {
+      summaryRows.push(['Delivery Fee', `BDT ${sumDeliveryTk}`])
+    }
+
+    const headerRows: [string, string][] = isCompact
+      ? [
+          ['Customer', `${customerNameDisplay} (${customerPhoneDisplay})`],
+          ['Delivery', deliveryPlaceSummary],
+        ]
+      : [
+          ['Customer', customerNameDisplay],
+          ['Phone', customerPhoneDisplay],
+          ['Delivery', deliveryPlaceSummary],
+        ]
+
+    const footerReserve = isCompact ? 13 : 16
+    const totalBarHeight = isCompact ? 19 : 22
+    const availableHeight = cellCursorY - (innerBottom + footerReserve + totalBarHeight + 4)
+
+    // Determine how many order lines fit cleanly without ever overflowing the slot
+    const maxVisibleOrders = isCompact ? 5 : 9
+    const visibleBreakdowns =
+      breakdowns.length <= maxVisibleOrders
+        ? breakdowns
+        : breakdowns.slice(0, maxVisibleOrders - 1)
+    const hiddenOrderCount = breakdowns.length - visibleBreakdowns.length
+
+    const orderLineCount = visibleBreakdowns.length + (hiddenOrderCount > 0 ? 1 : 0)
+    const totalRowCount = headerRows.length + orderLineCount + summaryRows.length
+    const baseRowH = isCompact ? 13.8 : 17.5
+    const rowH = Math.min(baseRowH, Math.max(10.2, availableHeight / Math.max(1, totalRowCount)))
+    const fontSize = isCompact ? (rowH < 12 ? 6.2 : 6.7) : rowH < 14 ? 7.0 : 7.6
+    const labelColW = isCompact ? 62 : 76
+    const valMaxW = innerW - labelColW - 6
+
+    const drawKvRow = (label: string, value: string, dividerThickness = 0.35) => {
+      const textY = cellCursorY - rowH * 0.72
+      const fittedLabel = fitTextToWidth(label, courier, fontSize, labelColW - 4)
+      const fittedVal = fitTextToWidth(value, courier, fontSize, valMaxW)
+      const valW = courier.widthOfTextAtSize(fittedVal, fontSize)
+      page.drawText(fittedLabel, {
+        x: innerLeft + 2,
+        y: textY,
+        size: fontSize,
+        font: courier,
+        color: inkMuted,
+      })
+      page.drawText(fittedVal, {
+        x: innerRight - 2 - valW,
+        y: textY,
+        size: fontSize,
+        font: courier,
+        color: inkPrimary,
+      })
+      cellCursorY -= rowH
+      if (dividerThickness > 0) drawCellHLine(cellCursorY, dividerThickness)
+    }
+
+    for (let i = 0; i < headerRows.length; i++) {
+      drawKvRow(
+        headerRows[i][0],
+        headerRows[i][1],
+        i === headerRows.length - 1 ? 0.65 : 0.35,
+      )
+    }
+
+    // Compact 1-line itemized orders
+    for (let i = 0; i < visibleBreakdowns.length; i++) {
+      const b = visibleBreakdowns[i]
+      const textY = cellCursorY - rowH * 0.72
+      const amtText = `BDT ${b.totalTk}`
+      const amtW = courierBold.widthOfTextAtSize(amtText, fontSize)
+      const shortSpec = `${b.paperAndSideDisplay.replace('Single', 'Sgl').replace('Duplex', 'Dup')} ${b.pagesAndCopiesDisplay}`
+      const leftText = fitTextToWidth(
+        `${i + 1}. ${b.tokenDisplay} (${shortSpec})`,
+        courier,
+        fontSize,
+        innerW - amtW - 10,
+      )
+      page.drawText(leftText, {
+        x: innerLeft + 2,
+        y: textY,
+        size: fontSize,
+        font: courier,
+        color: inkPrimary,
+      })
+      page.drawText(amtText, {
+        x: innerRight - 2 - amtW,
+        y: textY,
+        size: fontSize,
+        font: courierBold,
+        color: inkPrimary,
+      })
+      cellCursorY -= rowH
+      const isLastItem = i === visibleBreakdowns.length - 1 && hiddenOrderCount === 0
+      drawCellHLine(cellCursorY, isLastItem ? 0.65 : 0.25)
+    }
+
+    if (hiddenOrderCount > 0) {
+      const textY = cellCursorY - rowH * 0.72
+      const hiddenSumPoisha = breakdowns
+        .slice(visibleBreakdowns.length)
+        .reduce((s, b) => s + b.totalPoisha, 0)
+      const hiddenAmt = `BDT ${(hiddenSumPoisha / 100).toFixed(2)}`
+      const hiddenAmtW = courierBold.widthOfTextAtSize(hiddenAmt, fontSize)
+      page.drawText(`+ ${hiddenOrderCount} more orders`, {
+        x: innerLeft + 2,
+        y: textY,
+        size: fontSize,
+        font: courierBold,
+        color: inkMuted,
+      })
+      page.drawText(hiddenAmt, {
+        x: innerRight - 2 - hiddenAmtW,
+        y: textY,
+        size: fontSize,
+        font: courierBold,
+        color: inkPrimary,
+      })
+      cellCursorY -= rowH
+      drawCellHLine(cellCursorY, 0.65)
+    }
+
+    for (let i = 0; i < summaryRows.length; i++) {
+      drawKvRow(
+        summaryRows[i][0],
+        summaryRows[i][1],
+        i === summaryRows.length - 1 ? 0 : 0.35,
+      )
+    }
+
+    // 4. Bold Total Bar
+    drawCellHLine(cellCursorY, 0.75)
+    const totalSize = isCompact ? 8.0 : 8.8
+    const totalLabel = 'Payment Received'
+    const totalValue = `BDT ${sumTotalTk}`
+    const totalValW = courierBold.widthOfTextAtSize(totalValue, totalSize)
+    const totalTextY = cellCursorY - totalBarHeight * 0.68
+
+    page.drawText(totalLabel, {
+      x: innerLeft + 2,
+      y: totalTextY,
+      size: totalSize,
+      font: courierBold,
+      color: inkPrimary,
+    })
+    page.drawText(totalValue, {
+      x: innerRight - 2 - totalValW,
+      y: totalTextY,
+      size: totalSize,
+      font: courierBold,
+      color: inkPrimary,
+    })
+
+    cellCursorY -= totalBarHeight
+    drawCellHLine(cellCursorY, 0.75)
+
+    // 5. Minimal Footer
+    const miniFooter = 'printkloud.me · Contact: 01518962340'
+    const miniFooterSize = isCompact ? 6.0 : 6.6
+    const miniFooterW = courier.widthOfTextAtSize(miniFooter, miniFooterSize)
+    page.drawText(miniFooter, {
+      x: cellLeft + (cellW - miniFooterW) / 2,
+      y: innerBottom + 2,
+      size: miniFooterSize,
+      font: courier,
+      color: inkMuted,
+    })
+
+    return pdfDoc.save()
+  }
 
   // Build page assignments: each entry is an array of { item, slotIndex (0..perPage-1) }
   const pagesPlan: Array<Array<{ item: OfficialReceiptData; slotIndex: number }>> = []

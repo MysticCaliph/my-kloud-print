@@ -59,6 +59,8 @@ export async function GET(request: Request) {
   const mode = (searchParams.get('mode') || '').trim().toLowerCase()
   const isEcoSheet = mode === 'sheet'
   const perPage: EcoSheetLayout = searchParams.get('perPage') === '6' ? 6 : 4
+  const combineParam = (searchParams.get('combine') || '').trim().toLowerCase()
+  const combineIntoSingleSlot = combineParam === '1' || combineParam === 'true'
   const rawSlotsParam = searchParams.get('slots')
   const requestedSlots = rawSlotsParam
     ? rawSlotsParam
@@ -221,12 +223,17 @@ export async function GET(request: Request) {
     if (isEcoSheet) {
       const pdfBytes = await createEcoStampSheetPdfBytes(receiptItems, perPage, {
         slots: requestedSlots && requestedSlots.length > 0 ? requestedSlots : undefined,
+        combineIntoSingleSlot,
       })
+      const filename =
+        combineIntoSingleSlot && receiptItems.length > 1
+          ? `Eco-Combined-Stamp-${receiptItems.length}-Orders-Slot-${requestedSlots?.[0] ?? 1}.pdf`
+          : `Eco-Stamp-Sheet-${receiptItems.length}-Orders-${perPage}up.pdf`
       return new NextResponse(pdfBytes, {
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="Eco-Stamp-Sheet-${receiptItems.length}-Orders-${perPage}up.pdf"`,
+          'Content-Disposition': `inline; filename="${filename}"`,
         },
       })
     }
